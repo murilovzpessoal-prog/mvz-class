@@ -29,7 +29,8 @@ import {
   Send,
   HelpCircle,
   KeyRound,
-  User
+  User,
+  UserPlus
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -145,6 +146,7 @@ export function AppLayout() {
   
   // Perfil State
   const [userName, setUserName] = useState("Meu Perfil");
+  const [userEmail, setUserEmail] = useState(() => (localStorage.getItem("mvz_user_email") || "").trim().toLowerCase());
   const [userAvatar, setUserAvatar] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -155,6 +157,9 @@ export function AppLayout() {
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
+        if (user.email) {
+          setUserEmail(user.email.trim().toLowerCase());
+        }
         if (user.user_metadata?.full_name) {
           setUserName(user.user_metadata.full_name);
         } else if (user.email) {
@@ -169,6 +174,7 @@ export function AppLayout() {
       } else {
         const storedEmail = localStorage.getItem("mvz_user_email");
         if (storedEmail) {
+          setUserEmail(storedEmail.trim().toLowerCase());
           setUserName(storedEmail.split('@')[0]);
           const localAvatar = localStorage.getItem(`mvz_avatar_${storedEmail}`);
           if (localAvatar && !localAvatar.includes('pravatar.cc')) {
@@ -499,6 +505,16 @@ export function AppLayout() {
           />
           
           <SidebarItem icon={HeadphonesIcon} label="Suporte" to="/suporte" onClick={() => setIsMobileMenuOpen(false)} />
+
+          {userEmail === 'murilovzpessoal@gmail.com' && (
+            <SidebarItem
+              icon={UserPlus}
+              label="Admin"
+              to="/admin-usuarios"
+              badge="Admin"
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
+          )}
 
           <button
             onClick={() => {

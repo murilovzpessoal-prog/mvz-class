@@ -15,6 +15,7 @@ import { Aula } from './pages/Aula';
 import { Login } from './pages/Login';
 import { BoasVindasVSL } from './pages/BoasVindasVSL';
 import { AdminReembolsos } from './pages/AdminReembolsos';
+import { AdminUsuarios } from './pages/AdminUsuarios';
 
 function App() {
   return (
@@ -31,6 +32,7 @@ function App() {
           <Route path="analisador-fornecedor" element={<AnalisadorFornecedor />} />
           <Route path="tokens" element={<Tokens />} />
           <Route path="discord" element={<Discord />} />
+          <Route path="admin-usuarios" element={<AdminUsuarios />} />
         </Route>
         {/* Onboarding & VSL Tutorial Routes */}
         <Route path="/boas-vindas" element={<BoasVindasVSL />} />
