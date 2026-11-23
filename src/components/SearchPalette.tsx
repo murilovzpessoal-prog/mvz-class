@@ -71,25 +71,25 @@ export function SearchPalette({ isOpen, onClose }: SearchPaletteProps) {
       },
       {
         type: 'community',
-        id: 'comm-whatsapp',
-        title: 'Comunidade VIP no WhatsApp',
-        subtitle: 'Grupo Oficial de Alunos',
-        description: 'Networking, alertas de tendências e suporte direto com a equipe',
-        keywords: 'whatsapp grupo comunidade suporte networking alunos',
+        id: 'comm-discord',
+        title: 'Reuniões Ao Vivo no Discord',
+        subtitle: 'Central de Calls & Transmissões',
+        description: 'Acompanhe avisos de reuniões agendadas e acesse o link oficial das calls ao vivo',
+        keywords: 'discord servidor calls reunioes ao vivo live agenda',
         icon: MessageCircle,
-        colorHex: '#25D366',
-        url: 'https://chat.whatsapp.com/IhGpLowoewmATKktHv2Fo3'
+        colorHex: '#5865F2',
+        url: '/discord'
       },
       {
         type: 'community',
-        id: 'comm-discord',
-        title: 'Servidor Oficial no Discord',
-        subtitle: 'Salas de Voz e Materiais',
-        description: 'Canais de dúvidas, rateios, ferramentas e call ao vivo',
-        keywords: 'discord servidor comunidade canais voz material rateio',
+        id: 'comm-telegram',
+        title: 'Grupo Telegram • Comunidade Oficial',
+        subtitle: 'Comunidade de Alunos MVZ',
+        description: 'Participe da nossa comunidade oficial de alunos no Telegram para networking e avisos',
+        keywords: 'telegram grupo comunidade oficial networking alunos',
         icon: MessageCircle,
-        colorHex: '#5865F2',
-        url: 'https://discord.gg/z2bdhZwKRS'
+        colorHex: '#00e5ff',
+        url: 'https://t.me/+E91RLWO5fvQyM2Ex'
       },
       {
         type: 'feature',

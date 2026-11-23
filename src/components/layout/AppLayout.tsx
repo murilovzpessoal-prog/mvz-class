@@ -439,26 +439,17 @@ export function AppLayout() {
           <ExternalSidebarItem icon={Zap} label="MVZ Hooks" href="https://mvzhooks.site/" />
           <SidebarItem icon={KeyRound} label="Tokens" to="/tokens" badge="VIP" onClick={() => setIsMobileMenuOpen(false)} />
           
-          <ExternalSidebarItem 
-            icon={(props: any) => (
-              <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21" />
-                <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1" />
-              </svg>
-            )} 
-            label="Grupo WhatsApp" 
-            href="https://chat.whatsapp.com/IhGpLowoewmATKktHv2Fo3" 
-          />
-          
-          <ExternalSidebarItem 
+          <SidebarItem 
             icon={(props: any) => (
               <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 12h.01M15 12h.01" />
                 <path d="M7.5 4.27c2.15-1.07 4.58-1.07 6.73 0l1.24.62c2.45 1.22 3.86 3.66 4.3 6.3l.42 2.5a5.53 5.53 0 0 1-5.18 6.31h-6.2a5.53 5.53 0 0 1-5.18-6.3l.42-2.5c.44-2.64 1.85-5.08 4.3-6.3l1.24-.62Z" />
               </svg>
             )} 
-            label="Grupo Discord" 
-            href="https://discord.gg/z2bdhZwKRS" 
+            label="Discord" 
+            to="/discord" 
+            badge="Live"
+            onClick={() => setIsMobileMenuOpen(false)}
           />
 
           <ExternalSidebarItem 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, Sparkles, Zap, MessageCircle, Gamepad2, ArrowRight, PlayCircle, ExternalLink } from 'lucide-react';
+import { Play, Sparkles, Zap, Gamepad2, ArrowRight, ExternalLink } from 'lucide-react';
 import { modulesData } from '../data/modules';
 
 export function Home() {
@@ -146,7 +146,7 @@ export function Home() {
           </h2>
         </div>
         
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
           
           {/* Prompts Tool */}
           <a 
@@ -190,33 +190,10 @@ export function Home() {
             </div>
           </a>
 
-          {/* WhatsApp */}
-          <a 
-            href="https://chat.whatsapp.com/IhGpLowoewmATKktHv2Fo3" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="group relative h-[220px] rounded-2xl overflow-hidden bg-[#050505] border border-white/5 hover:border-[#00ff66]/50 transition-all duration-300 shadow-xl"
-          >
-            <img src="/whatsapp-bg.jpg" alt="WhatsApp" className="absolute inset-0 w-full h-full object-cover opacity-40 group-hover:scale-110 group-hover:opacity-20 transition-all duration-700 mix-blend-screen grayscale group-hover:grayscale-0" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-transparent" />
-            <div className="absolute inset-0 p-6 flex flex-col justify-end z-10">
-              <div className="w-10 h-10 rounded-full bg-[#00ff66]/20 backdrop-blur-md border border-[#00ff66]/30 flex items-center justify-center mb-auto shadow-[0_0_20px_rgba(0,255,102,0.3)]">
-                <MessageCircle className="w-5 h-5 text-[#00ff66]" />
-              </div>
-              <h3 className="text-lg font-black text-white mb-1">Grupo VIP</h3>
-              <p className="text-[11px] text-white/50 font-medium mb-4 line-clamp-2">Entre no grupo oficial do WhatsApp para receber avisos, novidades e fazer network.</p>
-              <div className="flex items-center gap-2 text-[10px] font-black text-[#00ff66] uppercase tracking-widest">
-                Participar <ExternalLink className="w-3 h-3" />
-              </div>
-            </div>
-          </a>
-
           {/* Discord */}
-          <a 
-            href="https://discord.gg/z2bdhZwKRS" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="group relative h-[220px] rounded-2xl overflow-hidden bg-[#050505] border border-white/5 hover:border-[#5865F2]/50 transition-all duration-300 shadow-xl"
+          <div 
+            onClick={() => navigate('/discord')}
+            className="group relative h-[220px] rounded-2xl overflow-hidden bg-[#050505] border border-white/5 hover:border-[#5865F2]/50 transition-all duration-300 shadow-xl cursor-pointer"
           >
             <img src="https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=800" alt="Discord" className="absolute inset-0 w-full h-full object-cover opacity-40 group-hover:scale-110 group-hover:opacity-20 transition-all duration-700 mix-blend-screen grayscale group-hover:grayscale-0" />
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-transparent" />
@@ -224,13 +201,13 @@ export function Home() {
               <div className="w-10 h-10 rounded-full bg-[#5865F2]/20 backdrop-blur-md border border-[#5865F2]/30 flex items-center justify-center mb-auto shadow-[0_0_20px_rgba(88,101,242,0.3)]">
                 <Gamepad2 className="w-5 h-5 text-[#5865F2]" />
               </div>
-              <h3 className="text-lg font-black text-white mb-1">Comunidade</h3>
-              <p className="text-[11px] text-white/50 font-medium mb-4 line-clamp-2">Acesse nosso servidor no Discord, participe de calls, tire dúvidas e acesse materiais.</p>
+              <h3 className="text-lg font-black text-white mb-1">Discord Ao Vivo</h3>
+              <p className="text-[11px] text-white/50 font-medium mb-4 line-clamp-2">Acompanhe avisos oficiais, agendamentos de calls e o link para assistir às reuniões ao vivo.</p>
               <div className="flex items-center gap-2 text-[10px] font-black text-[#5865F2] uppercase tracking-widest">
-                Conectar <ExternalLink className="w-3 h-3" />
+                Acessar Central <ArrowRight className="w-3 h-3" />
               </div>
             </div>
-          </a>
+          </div>
 
         </div>
       </div>
