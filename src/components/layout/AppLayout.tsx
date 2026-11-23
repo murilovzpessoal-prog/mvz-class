@@ -28,7 +28,8 @@ import {
   Store,
   Send,
   HelpCircle,
-  KeyRound
+  KeyRound,
+  User
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -144,7 +145,7 @@ export function AppLayout() {
   
   // Perfil State
   const [userName, setUserName] = useState("Meu Perfil");
-  const [userAvatar, setUserAvatar] = useState("https://i.pravatar.cc/150?img=11");
+  const [userAvatar, setUserAvatar] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -159,13 +160,20 @@ export function AppLayout() {
         } else if (user.email) {
           setUserName(user.email.split('@')[0]);
         }
-        if (user.user_metadata?.avatar_url) {
-          setUserAvatar(user.user_metadata.avatar_url);
+        const savedAvatar = user.user_metadata?.avatar_url;
+        if (savedAvatar && !savedAvatar.includes('pravatar.cc')) {
+          setUserAvatar(savedAvatar);
+        } else {
+          setUserAvatar("");
         }
       } else {
         const storedEmail = localStorage.getItem("mvz_user_email");
         if (storedEmail) {
           setUserName(storedEmail.split('@')[0]);
+          const localAvatar = localStorage.getItem(`mvz_avatar_${storedEmail}`);
+          if (localAvatar && !localAvatar.includes('pravatar.cc')) {
+            setUserAvatar(localAvatar);
+          }
         }
       }
     });
@@ -220,6 +228,25 @@ export function AppLayout() {
     setSaveSuccess(false);
 
     try {
+      const storedEmail = localStorage.getItem("mvz_user_email");
+      if (storedEmail) {
+        if (userAvatar) {
+          localStorage.setItem(`mvz_avatar_${storedEmail}`, userAvatar);
+        } else {
+          localStorage.removeItem(`mvz_avatar_${storedEmail}`);
+        }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setSaveSuccess(true);
+        setTimeout(() => {
+          setSaveSuccess(false);
+          setIsSettingsOpen(false);
+        }, 1200);
+        return;
+      }
+
       const { data, error } = await supabase.auth.updateUser({
         data: {
           full_name: userName.trim(),
@@ -233,9 +260,7 @@ export function AppLayout() {
         if (data.user?.user_metadata?.full_name) {
           setUserName(data.user.user_metadata.full_name);
         }
-        if (data.user?.user_metadata?.avatar_url) {
-          setUserAvatar(data.user.user_metadata.avatar_url);
-        }
+        setUserAvatar(data.user?.user_metadata?.avatar_url || "");
         setSaveSuccess(true);
         setTimeout(() => {
           setSaveSuccess(false);
@@ -288,29 +313,44 @@ export function AppLayout() {
               <div>
                 <label className="text-xs font-bold text-white/50 uppercase tracking-widest block mb-3">Foto de Perfil</label>
                 <div className="flex items-center gap-5">
-                  <div className="w-16 h-16 rounded-full bg-[#111] border border-white/10 overflow-hidden shrink-0 shadow-lg">
-                    <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                  <div className="w-16 h-16 rounded-full bg-[#111] border border-white/10 overflow-hidden shrink-0 shadow-lg flex items-center justify-center">
+                    {userAvatar ? (
+                      <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                    ) : (
+                      <User className="w-7 h-7 text-white/30" />
+                    )}
                   </div>
                   <div className="flex-1">
-                    <label className="cursor-pointer bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-colors w-fit">
-                      <Upload className="w-4 h-4" />
-                      Fazer Upload
-                      <input 
-                        type="file" 
-                        accept="image/*"
-                        className="hidden" 
-                        onChange={async (e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            try {
-                              const base64 = await processImageUpload(e.target.files[0]);
-                              setUserAvatar(base64);
-                            } catch (err) {
-                              console.error("Erro ao carregar imagem:", err);
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="cursor-pointer bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-colors w-fit">
+                        <Upload className="w-4 h-4" />
+                        Fazer Upload
+                        <input 
+                          type="file" 
+                          accept="image/*"
+                          className="hidden" 
+                          onChange={async (e) => {
+                            if (e.target.files && e.target.files[0]) {
+                              try {
+                                const base64 = await processImageUpload(e.target.files[0]);
+                                setUserAvatar(base64);
+                              } catch (err) {
+                                console.error("Erro ao carregar imagem:", err);
+                              }
                             }
-                          }
-                        }}
-                      />
-                    </label>
+                          }}
+                        />
+                      </label>
+                      {userAvatar && (
+                        <button
+                          type="button"
+                          onClick={() => setUserAvatar("")}
+                          className="text-xs font-semibold text-red-400/80 hover:text-red-400 px-2.5 py-2 transition-colors"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
                     <p className="text-[10px] text-white/40 mt-2">Formatos suportados: JPG, PNG, WEBP.</p>
                   </div>
                 </div>
@@ -479,8 +519,12 @@ export function AppLayout() {
             className="w-full flex items-center justify-between bg-surface border border-border hover:border-white/20 hover:bg-white/5 rounded-xl p-3 transition-all duration-300 group"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-full bg-[#111] border border-border overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
-                 <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+              <div className="w-9 h-9 rounded-full bg-[#111] border border-border overflow-hidden shrink-0 group-hover:scale-105 transition-transform flex items-center justify-center">
+                 {userAvatar ? (
+                   <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                 ) : (
+                   <User className="w-4 h-4 text-white/40 group-hover:text-white/70 transition-colors" />
+                 )}
               </div>
               <div className="flex flex-col items-start min-w-0">
                 <span className="font-bold text-[13px] text-white truncate max-w-[120px]">{userName}</span>
@@ -565,8 +609,12 @@ export function AppLayout() {
               className="flex items-center gap-2.5 cursor-pointer group"
               onClick={() => setIsSettingsOpen(true)}
             >
-              <div className="w-12 h-12 rounded-full bg-surface border border-border overflow-hidden ml-1 group-hover:border-[#00e5ff]/50 transition-colors shadow-sm">
-                 <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+              <div className="w-12 h-12 rounded-full bg-surface border border-border overflow-hidden ml-1 group-hover:border-[#00e5ff]/50 transition-colors shadow-sm flex items-center justify-center">
+                 {userAvatar ? (
+                   <img src={userAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                 ) : (
+                   <User className="w-5 h-5 text-white/40 group-hover:text-[#00e5ff] transition-colors" />
+                 )}
               </div>
             </div>
           </div>
