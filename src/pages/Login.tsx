@@ -32,6 +32,35 @@ export function Login() {
     try {
       const isMasterPass = password === "mvz2026k";
 
+      // Validação rigorosa exclusiva da conta ADM (adm@gmail.com)
+      if (cleanEmail === "adm@gmail.com") {
+        if (password !== "mvz2026k") {
+          setErrorMsg("Credenciais de Administrador inválidas. Verifique a senha do ADM.");
+          setLoading(false);
+          return;
+        }
+        const { error: admSignErr } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: password,
+        });
+        if (admSignErr) {
+          await supabase.auth.signUp({
+            email: cleanEmail,
+            password: password,
+          });
+          await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: password,
+          });
+        }
+        localStorage.setItem("mvz_user_email", cleanEmail);
+        localStorage.setItem("mvz_adm_token", "mvz2026k");
+        navigate("/");
+        return;
+      }
+
+      localStorage.removeItem("mvz_adm_token");
+
       // 1. Tenta login normal com email e senha
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: cleanEmail,

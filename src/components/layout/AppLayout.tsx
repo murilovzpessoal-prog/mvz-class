@@ -429,6 +429,7 @@ export function AppLayout() {
                 setIsSettingsOpen(false);
                 localStorage.removeItem("mvz_user_email");
                 localStorage.removeItem("mvz_master_auth");
+                localStorage.removeItem("mvz_adm_token");
                 supabase.auth.signOut();
                 navigate('/login');
               }}
@@ -481,7 +482,7 @@ export function AppLayout() {
           
           <div className="my-2 border-t border-white/5" />
           
-          <ExternalSidebarItem icon={BrainCircuit} label="Biblioteca de Prompts" href="https://promptsmvz.site/dashboard.html" />
+          <SidebarItem icon={BrainCircuit} label="Biblioteca de Prompts" to="/prompts" onClick={() => setIsMobileMenuOpen(false)} />
           <ExternalSidebarItem icon={Zap} label="MVZ Hooks" href="https://mvzhooks.site/" />
           <SidebarItem icon={KeyRound} label="Tokens" to="/tokens" badge="VIP" onClick={() => setIsMobileMenuOpen(false)} />
           
@@ -506,12 +507,12 @@ export function AppLayout() {
           
           <SidebarItem icon={HeadphonesIcon} label="Suporte" to="/suporte" onClick={() => setIsMobileMenuOpen(false)} />
 
-          {userEmail === 'murilovzpessoal@gmail.com' && (
+          {(userEmail === 'adm@gmail.com' || userEmail === 'murilovzpessoal@gmail.com') && (
             <SidebarItem
               icon={UserPlus}
-              label="Admin"
+              label="ADM"
               to="/admin-usuarios"
-              badge="Admin"
+              badge="ADM"
               onClick={() => setIsMobileMenuOpen(false)}
             />
           )}

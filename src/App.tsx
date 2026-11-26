@@ -16,6 +16,7 @@ import { Login } from './pages/Login';
 import { BoasVindasVSL } from './pages/BoasVindasVSL';
 import { AdminReembolsos } from './pages/AdminReembolsos';
 import { AdminUsuarios } from './pages/AdminUsuarios';
+import { BibliotecaPrompts } from './pages/BibliotecaPrompts';
 
 function App() {
   return (
@@ -28,11 +29,14 @@ function App() {
           <Route path="suporte" element={<Suporte />} />
           <Route path="scanner" element={<Scanner />} />
           <Route path="produtos" element={<Produtos />} />
+          <Route path="prompts" element={<BibliotecaPrompts />} />
+          <Route path="biblioteca-prompts" element={<BibliotecaPrompts />} />
           <Route path="analisador-produto" element={<AnalisadorProduto />} />
           <Route path="analisador-fornecedor" element={<AnalisadorFornecedor />} />
           <Route path="tokens" element={<Tokens />} />
           <Route path="discord" element={<Discord />} />
           <Route path="admin-usuarios" element={<AdminUsuarios />} />
+          <Route path="adm" element={<AdminUsuarios />} />
         </Route>
         {/* Onboarding & VSL Tutorial Routes */}
         <Route path="/boas-vindas" element={<BoasVindasVSL />} />

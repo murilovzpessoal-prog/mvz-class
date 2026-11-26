@@ -294,8 +294,14 @@ export function Aula() {
                 {activeLessonData?.linkUrl && (
                   <a 
                     href={activeLessonData.linkUrl} 
-                    target="_blank" 
-                    rel="noreferrer" 
+                    target={activeLessonData.linkUrl.startsWith('/') ? undefined : '_blank'}
+                    rel={activeLessonData.linkUrl.startsWith('/') ? undefined : 'noreferrer'}
+                    onClick={(e) => {
+                      if (activeLessonData.linkUrl?.startsWith('/')) {
+                        e.preventDefault();
+                        navigate(activeLessonData.linkUrl);
+                      }
+                    }}
                     className={`inline-flex items-center gap-2 font-black uppercase tracking-widest text-[11px] py-3 px-6 rounded-lg transition-transform hover:scale-105 shadow-xl ${
                       activeLessonData.linkUrl.includes('discord') 
                         ? 'bg-[#5865F2] text-white shadow-[#5865F2]/20' 
@@ -306,8 +312,8 @@ export function Aula() {
                       ? 'Acessar Servidor Discord' 
                       : activeLessonData.linkUrl.includes('docs.google')
                         ? 'Acessar Material Complementar'
-                        : activeLessonData.linkUrl.includes('promptsmvz')
-                          ? 'Acessar Biblioteca'
+                        : (activeLessonData.linkUrl.includes('promptsmvz') || activeLessonData.linkUrl === '/prompts')
+                          ? 'Acessar Biblioteca de Prompts'
                           : activeLessonData.linkUrl.includes('mvzhooks')
                             ? 'Acessar Gerador'
                             : activeLessonData.linkUrl.includes('magnific')

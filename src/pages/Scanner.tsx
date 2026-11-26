@@ -119,7 +119,8 @@ export function Scanner() {
             {/* Background Image (TikTok/Reels print) */}
             <img 
               src={profile.image} 
-              alt={profile.username} 
+              alt={profile.username}
+              referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover object-top group-hover:scale-110 transition-transform duration-700" 
             />
             

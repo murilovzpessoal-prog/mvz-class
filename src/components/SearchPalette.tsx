@@ -41,11 +41,11 @@ export function SearchPalette({ isOpen, onClose }: SearchPaletteProps) {
         id: 'tool-prompts',
         title: 'Biblioteca de Prompts',
         subtitle: 'Material & Ferramenta Exclusiva',
-        description: 'Acesse centenas de prompts validados para gerar vídeos virais com IA',
-        keywords: 'prompts biblioteca ia inteligencia artificial material gerador token mvz01',
+        description: 'Acesse centenas de prompts validados com prévias em vídeo em loop para gerar vídeos virais com IA',
+        keywords: 'prompts biblioteca ia inteligencia artificial material gerador token mvz01 animacoes pov',
         icon: BrainCircuit,
         colorHex: '#ff007f',
-        url: 'https://promptsmvz.site/dashboard.html'
+        url: '/prompts'
       },
       {
         type: 'tool',

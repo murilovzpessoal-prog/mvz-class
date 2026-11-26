@@ -13,7 +13,8 @@ export function Home() {
       <div className="relative w-full h-[450px] md:h-[500px] rounded-3xl overflow-hidden group border border-white/5 bg-[#030303] shadow-2xl">
         <img 
           src="https://i.imgur.com/co7xEie.png" 
-          alt="Banner" 
+          alt="Banner"
+          referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-[center_30%] opacity-90 brightness-110 group-hover:scale-105 transition-transform duration-[1.5s] ease-out"
         />
         
@@ -149,25 +150,23 @@ export function Home() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
           
           {/* Prompts Tool */}
-          <a 
-            href="https://promptsmvz.site/dashboard.html" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="group relative h-[220px] rounded-2xl overflow-hidden bg-[#050505] border border-white/5 hover:border-[#00e5ff]/50 transition-all duration-300 shadow-xl"
+          <div 
+            onClick={() => navigate('/prompts')}
+            className="group relative h-[220px] rounded-2xl overflow-hidden bg-[#050505] border border-white/5 hover:border-[#00e5ff]/50 transition-all duration-300 shadow-xl cursor-pointer"
           >
-            <img src="https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?auto=format&fit=crop&q=80&w=800" alt="Prompts" className="absolute inset-0 w-full h-full object-cover opacity-40 group-hover:scale-110 group-hover:opacity-20 transition-all duration-700 mix-blend-screen grayscale group-hover:grayscale-0" />
+            <img src="https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?auto=format&fit=crop&q=80&w=800" alt="Prompts" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover opacity-40 group-hover:scale-110 group-hover:opacity-20 transition-all duration-700 mix-blend-screen grayscale group-hover:grayscale-0" />
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-transparent" />
             <div className="absolute inset-0 p-6 flex flex-col justify-end z-10">
               <div className="w-10 h-10 rounded-full bg-[#00e5ff]/20 backdrop-blur-md border border-[#00e5ff]/30 flex items-center justify-center mb-auto shadow-[0_0_20px_rgba(0,229,255,0.3)]">
                 <Sparkles className="w-5 h-5 text-[#00e5ff]" />
               </div>
               <h3 className="text-lg font-black text-white mb-1">Biblioteca de Prompts</h3>
-              <p className="text-[11px] text-white/50 font-medium mb-4 line-clamp-2">Inteligência artificial configurada com os nossos melhores prompts validados.</p>
+              <p className="text-[11px] text-white/50 font-medium mb-4 line-clamp-2">Inteligência artificial configurada com os nossos melhores prompts validados em vídeo.</p>
               <div className="flex items-center gap-2 text-[10px] font-black text-[#00e5ff] uppercase tracking-widest">
-                Acessar <ExternalLink className="w-3 h-3" />
+                Acessar <ArrowRight className="w-3 h-3" />
               </div>
             </div>
-          </a>
+          </div>
 
           {/* Hooks Tool */}
           <a 

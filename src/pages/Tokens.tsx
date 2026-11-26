@@ -160,8 +160,8 @@ function TokenCard({
         {/* Direct Link Button */}
         <a
           href={url}
-          target="_blank"
-          rel="noopener noreferrer"
+          target={url.startsWith('/') ? undefined : '_blank'}
+          rel={url.startsWith('/') ? undefined : 'noopener noreferrer'}
           className="w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-white font-black text-xs uppercase tracking-wider transition-all duration-300 group-hover:scale-[1.01]"
         >
           <span>{buttonText}</span>
@@ -209,7 +209,7 @@ export function Tokens() {
             subtitle="Plataforma de Prompts de IA"
             token="#MVZ01"
             description="Acesse centenas de prompts validados para gerar criativos de alta conversão, modelos virtuais e roteiros de vendas."
-            url="https://promptsmvz.site/dashboard.html"
+            url="/prompts"
             buttonText="Acessar Biblioteca de Prompts"
             accentColor="cyan"
             icon={BrainCircuit}
