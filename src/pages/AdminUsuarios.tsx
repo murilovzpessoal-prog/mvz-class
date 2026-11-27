@@ -206,12 +206,10 @@ export function AdminUsuarios() {
       const { data: { user } } = await supabase.auth.getUser();
       const sessionEmail = (user?.email || '').trim().toLowerCase();
 
-      if (
-        storedEmail === ADMIN_EMAIL ||
-        sessionEmail === ADMIN_EMAIL ||
-        storedEmail === 'murilovzpessoal@gmail.com' ||
-        sessionEmail === 'murilovzpessoal@gmail.com'
-      ) {
+      if (storedEmail === ADMIN_EMAIL) {
+        setIsAuthorized(true);
+      } else if (!storedEmail && sessionEmail === ADMIN_EMAIL) {
+        localStorage.setItem('mvz_user_email', ADMIN_EMAIL);
         setIsAuthorized(true);
       } else {
         setIsAuthorized(false);

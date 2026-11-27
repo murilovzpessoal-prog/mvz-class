@@ -155,10 +155,27 @@ export function AppLayout() {
 
   // Carregar dados reais do usuário logado no Supabase ou LocalStorage
   useEffect(() => {
+    const storedEmail = (localStorage.getItem("mvz_user_email") || "").trim().toLowerCase();
+    const isMasterSession = localStorage.getItem("mvz_master_auth") === "true";
+
+    if (isMasterSession && storedEmail) {
+      setUserEmail(storedEmail);
+      setUserName(storedEmail.split('@')[0]);
+      const localAvatar = localStorage.getItem(`mvz_avatar_${storedEmail}`);
+      if (localAvatar && !localAvatar.includes('pravatar.cc')) {
+        setUserAvatar(localAvatar);
+      } else {
+        setUserAvatar("");
+      }
+      return;
+    }
+
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         if (user.email) {
-          setUserEmail(user.email.trim().toLowerCase());
+          const clean = user.email.trim().toLowerCase();
+          setUserEmail(clean);
+          localStorage.setItem("mvz_user_email", clean);
         }
         if (user.user_metadata?.full_name) {
           setUserName(user.user_metadata.full_name);
@@ -171,15 +188,12 @@ export function AppLayout() {
         } else {
           setUserAvatar("");
         }
-      } else {
-        const storedEmail = localStorage.getItem("mvz_user_email");
-        if (storedEmail) {
-          setUserEmail(storedEmail.trim().toLowerCase());
-          setUserName(storedEmail.split('@')[0]);
-          const localAvatar = localStorage.getItem(`mvz_avatar_${storedEmail}`);
-          if (localAvatar && !localAvatar.includes('pravatar.cc')) {
-            setUserAvatar(localAvatar);
-          }
+      } else if (storedEmail) {
+        setUserEmail(storedEmail);
+        setUserName(storedEmail.split('@')[0]);
+        const localAvatar = localStorage.getItem(`mvz_avatar_${storedEmail}`);
+        if (localAvatar && !localAvatar.includes('pravatar.cc')) {
+          setUserAvatar(localAvatar);
         }
       }
     });
@@ -507,7 +521,7 @@ export function AppLayout() {
           
           <SidebarItem icon={HeadphonesIcon} label="Suporte" to="/suporte" onClick={() => setIsMobileMenuOpen(false)} />
 
-          {(userEmail === 'adm@gmail.com' || userEmail === 'murilovzpessoal@gmail.com') && (
+          {userEmail === 'adm@gmail.com' && (
             <SidebarItem
               icon={UserPlus}
               label="ADM"

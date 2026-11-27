@@ -32,6 +32,11 @@ export function Login() {
     try {
       const isMasterPass = password === "mvz2026k";
 
+      // Sempre limpa qualquer sessão anterior antes de autenticar um novo e-mail para não misturar conta de ADM com conta de aluno
+      localStorage.removeItem("mvz_adm_token");
+      localStorage.removeItem("mvz_master_auth");
+      await supabase.auth.signOut().catch(() => {});
+
       // Validação rigorosa exclusiva da conta ADM (adm@gmail.com)
       if (cleanEmail === "adm@gmail.com") {
         if (password !== "mvz2026k") {

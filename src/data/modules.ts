@@ -129,7 +129,7 @@ export const modulesData: ModuleItem[] = [
         id: 801,
         title: 'Acessando Biblioteca',
         videoUrl: 'https://stream.cakto.com.br/01c59e23-3b60-4cac-b8d9-1b4d0cc181c5/720p/video.m3u8',
-        description: 'Clique no botão abaixo para acessar a Biblioteca e coloque esse token de acesso: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       }
     ]
@@ -425,21 +425,21 @@ export const modulesData: ModuleItem[] = [
         id: 1302,
         title: 'Criando influencer | atualizado',
         videoUrl: 'https://stream.cakto.com.br/43b9ea5e-8268-430f-9308-f8342c4f0ca7/720p/video.m3u8',
-        description: 'Clique no botão para acessar e coloque esse token: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       },
       {
         id: 1303,
         title: 'Colocando roupa e cenario | Atualizado',
         videoUrl: 'https://stream.cakto.com.br/5c93db7c-83d5-41db-82fa-044f05aff764/720p/video.m3u8',
-        description: 'Clique no botão para acessar e coloque esse token: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       },
       {
         id: 1304,
         title: 'Gerando video 0 custo | Atualizado',
         videoUrl: 'https://stream.cakto.com.br/4396709d-cd54-405b-83e5-c5756cd0f77d/720p/video.m3u8',
-        description: 'Clique no botão para acessar e coloque esse token: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       },
       {
@@ -451,7 +451,7 @@ export const modulesData: ModuleItem[] = [
         id: 1306,
         title: 'Biblioteca de prompts',
         videoUrl: 'https://stream.cakto.com.br/859e2bb6-d0fb-4173-810b-57d66399ee89/720p/video.m3u8',
-        description: 'Clique no botão para acessar e coloque esse token: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       },
       {
@@ -587,7 +587,7 @@ export const modulesData: ModuleItem[] = [
         id: 1709,
         title: 'Criando modelo ultra realista | atualizado',
         videoUrl: 'https://stream.cakto.com.br/43b9ea5e-8268-430f-9308-f8342c4f0ca7/720p/video.m3u8',
-        description: 'Clique aqui e coloque esse token: #MVZ01',
+        description: 'Clique no botão abaixo para abrir a Biblioteca de Prompts oficial integrada na plataforma:',
         linkUrl: '/prompts'
       }
     ]

@@ -1,8 +1,7 @@
-import { createClient } from '@supabase/supabase-js';
 import type { PromptItem } from '../data/prompts';
 
 export const ADMIN_EMAIL = 'adm@gmail.com';
-export const ALLOWED_ADMIN_EMAILS = ['adm@gmail.com', 'murilovzpessoal@gmail.com'];
+export const ALLOWED_ADMIN_EMAILS = ['adm@gmail.com'];
 export const ADMIN_PASSWORD_DEFAULT = 'mvz2026k';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://juugaynebfxjngbpwfgb.supabase.co';
@@ -10,7 +9,7 @@ const SUPABASE_ANON_KEY =
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp1dWdheW5lYmZ4am5nYnB3ZmdiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkzMTg3NTIsImV4cCI6MjEwNDg5NDc1Mn0.RFqQFlDFI1qF-sFCyXUdDvns89aqVbCpvslWfq8v4Dc';
 
-// Conta oficial limpa de estado global (nunca armazena blobs base64 brutos para manter o JWT < 2KB)
+// Conta oficial limpa de estado global (acessada via REST puro sem interferir na sessão do usuário logado)
 const CLOUD_SYNC_EMAIL = 'cloudstate@mvzclass.com.br';
 const CLOUD_SYNC_PASS = 'mvz2026k';
 
@@ -20,7 +19,6 @@ const IMGUR_CLIENT_IDS = [
   'c9a6efb3d7932fd'
 ];
 
-// Chaves de cache global v2 no localStorage (limpa qualquer base64 antigo corrompido)
 export const GLOBAL_CACHE_KEYS = {
   PRODUCTS: 'mvz_global_adm_products_v2',
   PROMPTS: 'mvz_global_adm_prompts_v2',
@@ -29,7 +27,6 @@ export const GLOBAL_CACHE_KEYS = {
   USERS: 'mvz_global_adm_users_v2'
 } as const;
 
-// Remove chaves v1 antigas que tinham base64 gigante
 if (typeof window !== 'undefined') {
   try {
     localStorage.removeItem('mvz_global_adm_products');
@@ -69,18 +66,6 @@ export interface GlobalStoreState {
   admUsers: ManualUserRecord[];
 }
 
-// Cria sempre um cliente limpo por operação para nunca acumular tokens antigos em memória
-function createFreshCloudClient() {
-  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      storageKey: `mvz_sync_${Date.now()}_${Math.random().toString(36).slice(2)}`
-    }
-  });
-}
-
 let mutationSequence = 0;
 let pendingMutations = 0;
 
@@ -98,9 +83,62 @@ function getVaultCacheKey(vaultEmail: string): string {
   return `mvz_vault_img_${vaultEmail.toLowerCase()}`;
 }
 
-// Faz upload de imagem base64 para Imgur; se indisponível, salva em um cofre isolado no Supabase Auth (write-once)
-// para que o JWT da conta principal cloudstate@mvzclass.com.br nunca passe de ~2KB.
-export async function hostImageForCloudStore(imageInput: string, productId: string | number): Promise<string> {
+// Helper REST puro para autenticar no Supabase Auth sem criar GoTrueClient nem mexer na sessão do aluno
+async function restSignIn(email: string, password: string): Promise<{ access_token: string; user: any } | null> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, password })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.access_token || !data?.user) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function restSignUpWithData(email: string, password: string, metaData: Record<string, any>): Promise<boolean> {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      email,
+      password,
+      data: metaData
+    })
+  });
+  return res.ok;
+}
+
+async function restUpdateUserMetadata(accessToken: string, metaData: Record<string, any>): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    method: 'PUT',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ data: metaData })
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Falha ao gravar no banco global da nuvem (${res.status}): ${text.slice(0, 120)}`);
+  }
+}
+
+// Faz upload de imagem base64 para Imgur; se indisponível, salva em um cofre isolado no Supabase Auth (write-once via REST)
+export async function hostImageForCloudStore(imageInput: string, _productId: string | number): Promise<string> {
   const trimmed = (imageInput || '').trim();
   if (!trimmed || !trimmed.startsWith('data:image/')) {
     return trimmed;
@@ -130,7 +168,7 @@ export async function hostImageForCloudStore(imageInput: string, productId: stri
     }
   }
 
-  // 2. Fallback 100% garantido no próprio Supabase Cloud: cria um registro write-once isolado via signUp (usa apenas o header curto da ANON_KEY, nunca estoura limite de header HTTP)
+  // 2. Fallback 100% garantido no próprio Supabase Cloud via REST signUp write-once
   const uniqueSuffix = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
   const vaultEmail = `img-${uniqueSuffix}@mvzclass.com.br`;
 
@@ -141,7 +179,6 @@ export async function hostImageForCloudStore(imageInput: string, productId: stri
   }
 
   try {
-    // Autoriza o e-mail no gatilho compras_aprovadas SEM pré-criar o usuário em auth.users
     const webhookPayload = JSON.stringify({
       event_type: 'paid',
       email: vaultEmail,
@@ -163,17 +200,7 @@ export async function hostImageForCloudStore(imageInput: string, productId: stri
       })
     ]);
 
-    const vaultClient = createFreshCloudClient();
-    const { error: signUpErr } = await vaultClient.auth.signUp({
-      email: vaultEmail,
-      password: CLOUD_SYNC_PASS,
-      options: { data: { img: trimmed } }
-    });
-
-    if (signUpErr) {
-      throw new Error('Falha ao salvar imagem no cofre da nuvem: ' + signUpErr.message);
-    }
-
+    await restSignUpWithData(vaultEmail, CLOUD_SYNC_PASS, { img: trimmed });
     return `mvzvault:${vaultEmail}`;
   } catch (err) {
     console.warn('Erro ao salvar imagem no cofre:', err);
@@ -196,13 +223,9 @@ async function resolveVaultImagesInProducts(products: GlobalProductItem[]): Prom
       }
 
       try {
-        const vaultClient = createFreshCloudClient();
-        const { data, error } = await vaultClient.auth.signInWithPassword({
-          email: vaultEmail,
-          password: CLOUD_SYNC_PASS
-        });
-        if (!error && data?.user?.user_metadata?.img) {
-          const resolvedImg = String(data.user.user_metadata.img);
+        const session = await restSignIn(vaultEmail, CLOUD_SYNC_PASS);
+        if (session?.user?.user_metadata?.img) {
+          const resolvedImg = String(session.user.user_metadata.img);
           try {
             localStorage.setItem(getVaultCacheKey(vaultEmail), resolvedImg);
           } catch {
@@ -293,9 +316,10 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// Verifica EXCLUSIVAMENTE se o usuário logado é adm@gmail.com
 export function isCurrentUserAdmin(email?: string | null): boolean {
   const candidate = (email ?? localStorage.getItem('mvz_user_email') ?? '').trim().toLowerCase();
-  return ALLOWED_ADMIN_EMAILS.includes(candidate);
+  return candidate === ADMIN_EMAIL;
 }
 
 function getAdminHeaders(): Record<string, string> {
@@ -310,13 +334,9 @@ function getAdminHeaders(): Record<string, string> {
 
 async function fetchFromSupabaseCloudDirect(): Promise<GlobalStoreState | null> {
   try {
-    const client = createFreshCloudClient();
-    const { data, error } = await client.auth.signInWithPassword({
-      email: CLOUD_SYNC_EMAIL,
-      password: CLOUD_SYNC_PASS
-    });
-    if (error || !data?.user) return null;
-    const rawStore = normalizeStoreObject(data.user.user_metadata?.mvz_global_store);
+    const session = await restSignIn(CLOUD_SYNC_EMAIL, CLOUD_SYNC_PASS);
+    if (!session?.user) return null;
+    const rawStore = normalizeStoreObject(session.user.user_metadata?.mvz_global_store);
     const resolvedProducts = await resolveVaultImagesInProducts(rawStore.admProducts);
     return {
       ...rawStore,
@@ -327,7 +347,6 @@ async function fetchFromSupabaseCloudDirect(): Promise<GlobalStoreState | null> 
   }
 }
 
-// Prepara o objeto para gravação na conta cloudstate@mvzclass.com.br garantindo que NENHUM base64 grande entre no JWT
 async function prepareCloudSafeState(state: GlobalStoreState): Promise<GlobalStoreState> {
   const normalized = normalizeStoreObject(state);
   const safeProducts = await Promise.all(
@@ -348,25 +367,15 @@ async function prepareCloudSafeState(state: GlobalStoreState): Promise<GlobalSto
 
 async function writeToSupabaseCloudDirect(nextState: GlobalStoreState): Promise<boolean> {
   const cloudSafeState = await prepareCloudSafeState(nextState);
-  const client = createFreshCloudClient();
-
-  const { error: signInErr } = await client.auth.signInWithPassword({
-    email: CLOUD_SYNC_EMAIL,
-    password: CLOUD_SYNC_PASS
-  });
-  if (signInErr) {
-    throw new Error('Falha ao conectar no banco global da nuvem: ' + signInErr.message);
+  const session = await restSignIn(CLOUD_SYNC_EMAIL, CLOUD_SYNC_PASS);
+  if (!session?.access_token) {
+    throw new Error('Falha ao conectar no banco global da nuvem.');
   }
 
-  const { error: updateErr } = await client.auth.updateUser({
-    data: {
-      mvz_global_store: cloudSafeState,
-      updated_at: new Date().toISOString()
-    }
+  await restUpdateUserMetadata(session.access_token, {
+    mvz_global_store: cloudSafeState,
+    updated_at: new Date().toISOString()
   });
-  if (updateErr) {
-    throw new Error('Falha ao gravar no banco global da nuvem: ' + updateErr.message);
-  }
   return true;
 }
 
@@ -377,7 +386,6 @@ export async function syncGlobalStateFromCloud(): Promise<GlobalStoreState> {
 
   const seqAtStart = mutationSequence;
 
-  // 1. Fonte oficial primária: Supabase Cloud direto (cloudstate@mvzclass.com.br)
   const directCloud = await fetchFromSupabaseCloudDirect();
   if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
     return getCachedGlobalState();
@@ -386,7 +394,6 @@ export async function syncGlobalStateFromCloud(): Promise<GlobalStoreState> {
     return saveCachedGlobalState(directCloud);
   }
 
-  // 2. Fallback via /api/adm
   try {
     const res = await fetch('/api/adm?action=state');
     const contentType = res.headers.get('content-type') || '';
@@ -412,17 +419,15 @@ async function mutateGlobalState(
   localUpdater: (current: GlobalStoreState) => GlobalStoreState
 ): Promise<GlobalStoreState> {
   if (!isCurrentUserAdmin()) {
-    throw new Error('Acesso negado (403): Operação exclusiva do administrador.');
+    throw new Error('Acesso negado (403): Operação exclusiva do administrador (adm@gmail.com).');
   }
 
   mutationSequence += 1;
   pendingMutations += 1;
 
   try {
-    // 1. Atualização otimista imediata (0ms na tela do ADM)
     const optimisticState = saveCachedGlobalState(localUpdater(getCachedGlobalState()));
 
-    // 2. Busca o estado mais recente da nuvem, aplica a operação e grava sem base64 pesado
     const cloudBase = await fetchFromSupabaseCloudDirect();
     const mergedState = cloudBase ? localUpdater(cloudBase) : optimisticState;
 
@@ -433,7 +438,6 @@ async function mutateGlobalState(
       admProducts: resolvedProducts
     });
 
-    // 3. Sincroniza também /api/adm em segundo plano
     fetch('/api/adm', {
       method: 'POST',
       headers: getAdminHeaders(),
