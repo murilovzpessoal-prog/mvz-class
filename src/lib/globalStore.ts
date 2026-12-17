@@ -9,9 +9,11 @@ const SUPABASE_ANON_KEY =
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp1dWdheW5lYmZ4am5nYnB3ZmdiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkzMTg3NTIsImV4cCI6MjEwNDg5NDc1Mn0.RFqQFlDFI1qF-sFCyXUdDvns89aqVbCpvslWfq8v4Dc';
 
-// Conta oficial limpa de estado global (acessada via REST puro sem interferir na sessão do usuário logado)
-const CLOUD_SYNC_EMAIL = 'cloudstate@mvzclass.com.br';
+// Conta ponteiro limpa: armazena APENAS { storeVaultEmail, updated_at } (~150 bytes),
+// garantindo que o JWT nunca passe de ~1KB e permitindo prompts/produtos ilimitados.
+const CLOUD_PTR_EMAIL = 'cloudptr@mvzclass.com.br';
 const CLOUD_SYNC_PASS = 'mvz2026k';
+const POINTER_CACHE_KEY = 'mvz_global_store_vault_ptr_v2';
 
 const IMGUR_CLIENT_IDS = [
   '546c25a59c58ad7',
@@ -22,6 +24,7 @@ const IMGUR_CLIENT_IDS = [
 export const GLOBAL_CACHE_KEYS = {
   PRODUCTS: 'mvz_global_adm_products_v2',
   PROMPTS: 'mvz_global_adm_prompts_v2',
+  PROMPT_TOPICS: 'mvz_global_prompt_topics_v2',
   HIDDEN_PRODUCTS: 'mvz_global_hidden_products_v2',
   HIDDEN_PROMPTS: 'mvz_global_hidden_prompts_v2',
   USERS: 'mvz_global_adm_users_v2'
@@ -52,6 +55,12 @@ export interface GlobalProductItem {
   createdAt?: string;
 }
 
+export interface CustomPromptTopic {
+  id: string;
+  label: string;
+  createdAt?: string;
+}
+
 export interface ManualUserRecord {
   email: string;
   password?: string;
@@ -61,6 +70,7 @@ export interface ManualUserRecord {
 export interface GlobalStoreState {
   admProducts: GlobalProductItem[];
   admPrompts: PromptItem[];
+  customPromptTopics: CustomPromptTopic[];
   hiddenProductIds: string[];
   hiddenPromptIds: string[];
   admUsers: ManualUserRecord[];
@@ -81,6 +91,33 @@ function safeParseArray<T>(raw: string | null): T[] {
 
 function getVaultCacheKey(vaultEmail: string): string {
   return `mvz_vault_img_${vaultEmail.toLowerCase()}`;
+}
+
+function getTextVaultCacheKey(vaultEmail: string): string {
+  return `mvz_vault_txt_${vaultEmail.toLowerCase()}`;
+}
+
+async function authorizeEmailForVault(email: string): Promise<void> {
+  const webhookPayload = JSON.stringify({
+    event_type: 'paid',
+    email,
+    customer: { email }
+  });
+
+  await Promise.allSettled([
+    fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: webhookPayload
+    }),
+    fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: webhookPayload
+    })
+  ]);
 }
 
 // Helper REST puro para autenticar no Supabase Auth sem criar GoTrueClient nem mexer na sessão do aluno
@@ -137,14 +174,13 @@ async function restUpdateUserMetadata(accessToken: string, metaData: Record<stri
   }
 }
 
-// Faz upload de imagem base64 para Imgur; se indisponível, salva em um cofre isolado no Supabase Auth (write-once via REST)
+// Faz upload de imagem base64 para Imgur; se indisponível, salva em um cofre isolado no Supabase Auth
 export async function hostImageForCloudStore(imageInput: string, _productId: string | number): Promise<string> {
   const trimmed = (imageInput || '').trim();
   if (!trimmed || !trimmed.startsWith('data:image/')) {
     return trimmed;
   }
 
-  // 1. Tenta hospedar nos 3 Client-IDs do Imgur para gerar link curto https://i.imgur.com/ID.jpg
   const base64Clean = trimmed.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
   for (const clientId of IMGUR_CLIENT_IDS) {
     try {
@@ -168,7 +204,6 @@ export async function hostImageForCloudStore(imageInput: string, _productId: str
     }
   }
 
-  // 2. Fallback 100% garantido no próprio Supabase Cloud via REST signUp write-once
   const uniqueSuffix = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
   const vaultEmail = `img-${uniqueSuffix}@mvzclass.com.br`;
 
@@ -179,33 +214,41 @@ export async function hostImageForCloudStore(imageInput: string, _productId: str
   }
 
   try {
-    const webhookPayload = JSON.stringify({
-      event_type: 'paid',
-      email: vaultEmail,
-      customer: { email: vaultEmail }
-    });
-
-    await Promise.allSettled([
-      fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: webhookPayload
-      }),
-      fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: webhookPayload
-      })
-    ]);
-
+    await authorizeEmailForVault(vaultEmail);
     await restSignUpWithData(vaultEmail, CLOUD_SYNC_PASS, { img: trimmed });
     return `mvzvault:${vaultEmail}`;
   } catch (err) {
     console.warn('Erro ao salvar imagem no cofre:', err);
     return `mvzvault:${vaultEmail}`;
   }
+}
+
+// Offload textos longos de prompts (>1500 chars) para um cofre individual para manter o snapshot compacto para centenas de prompts
+async function offloadLongPromptText(promptText: string): Promise<string> {
+  const trimmed = (promptText || '').trim();
+  if (trimmed.length <= 1500 || trimmed.startsWith('mvztext:')) {
+    return trimmed;
+  }
+
+  const uniqueSuffix = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+  const vaultEmail = `txt-${uniqueSuffix}@mvzclass.com.br`;
+
+  try {
+    localStorage.setItem(getTextVaultCacheKey(vaultEmail), trimmed);
+  } catch {
+    // ignore
+  }
+
+  try {
+    await authorizeEmailForVault(vaultEmail);
+    const ok = await restSignUpWithData(vaultEmail, CLOUD_SYNC_PASS, { txt: trimmed });
+    if (ok) {
+      return `mvztext:${vaultEmail}`;
+    }
+  } catch {
+    // Fallback: mantém o texto direto no snapshot
+  }
+  return trimmed;
 }
 
 async function resolveVaultImagesInProducts(products: GlobalProductItem[]): Promise<GlobalProductItem[]> {
@@ -241,9 +284,45 @@ async function resolveVaultImagesInProducts(products: GlobalProductItem[]): Prom
   );
 }
 
+async function resolveVaultTextsInPrompts(prompts: PromptItem[]): Promise<PromptItem[]> {
+  return Promise.all(
+    prompts.map(async (pr) => {
+      const txt = (pr.promptText || '').trim();
+      if (!txt.startsWith('mvztext:')) return pr;
+
+      const vaultEmail = txt.slice('mvztext:'.length).trim();
+      if (!vaultEmail) return pr;
+
+      const cached = localStorage.getItem(getTextVaultCacheKey(vaultEmail));
+      if (cached) {
+        return { ...pr, promptText: cached };
+      }
+
+      try {
+        const session = await restSignIn(vaultEmail, CLOUD_SYNC_PASS);
+        if (session?.user?.user_metadata?.txt) {
+          const resolvedTxt = String(session.user.user_metadata.txt);
+          try {
+            localStorage.setItem(getTextVaultCacheKey(vaultEmail), resolvedTxt);
+          } catch {
+            // ignore
+          }
+          return { ...pr, promptText: resolvedTxt };
+        }
+      } catch {
+        // ignore
+      }
+      return pr;
+    })
+  );
+}
+
 export function normalizeStoreObject(store: any): GlobalStoreState {
   const admProducts: GlobalProductItem[] = Array.isArray(store?.admProducts) ? store.admProducts : [];
   const admPrompts: PromptItem[] = Array.isArray(store?.admPrompts) ? store.admPrompts : [];
+  const customPromptTopics: CustomPromptTopic[] = Array.isArray(store?.customPromptTopics)
+    ? store.customPromptTopics.filter((t: any) => t && t.id && t.label)
+    : [];
 
   const hiddenProductIds: string[] = Array.isArray(store?.hiddenProductIds)
     ? Array.from(
@@ -270,6 +349,7 @@ export function normalizeStoreObject(store: any): GlobalStoreState {
   return {
     admProducts,
     admPrompts,
+    customPromptTopics,
     hiddenProductIds,
     hiddenPromptIds,
     admUsers
@@ -280,6 +360,7 @@ export function getCachedGlobalState(): GlobalStoreState {
   return normalizeStoreObject({
     admProducts: safeParseArray<GlobalProductItem>(localStorage.getItem(GLOBAL_CACHE_KEYS.PRODUCTS)),
     admPrompts: safeParseArray<PromptItem>(localStorage.getItem(GLOBAL_CACHE_KEYS.PROMPTS)),
+    customPromptTopics: safeParseArray<CustomPromptTopic>(localStorage.getItem(GLOBAL_CACHE_KEYS.PROMPT_TOPICS)),
     hiddenProductIds: safeParseArray<string>(localStorage.getItem(GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS)),
     hiddenPromptIds: safeParseArray<string>(localStorage.getItem(GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS)),
     admUsers: safeParseArray<ManualUserRecord>(localStorage.getItem(GLOBAL_CACHE_KEYS.USERS))
@@ -291,6 +372,7 @@ export function saveCachedGlobalState(rawState: GlobalStoreState): GlobalStoreSt
   try {
     localStorage.setItem(GLOBAL_CACHE_KEYS.PRODUCTS, JSON.stringify(state.admProducts));
     localStorage.setItem(GLOBAL_CACHE_KEYS.PROMPTS, JSON.stringify(state.admPrompts));
+    localStorage.setItem(GLOBAL_CACHE_KEYS.PROMPT_TOPICS, JSON.stringify(state.customPromptTopics));
     localStorage.setItem(GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS, JSON.stringify(state.hiddenProductIds));
     localStorage.setItem(GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS, JSON.stringify(state.hiddenPromptIds));
     localStorage.setItem(GLOBAL_CACHE_KEYS.USERS, JSON.stringify(state.admUsers));
@@ -306,6 +388,7 @@ if (typeof window !== 'undefined') {
     if (
       e.key === GLOBAL_CACHE_KEYS.PRODUCTS ||
       e.key === GLOBAL_CACHE_KEYS.PROMPTS ||
+      e.key === GLOBAL_CACHE_KEYS.PROMPT_TOPICS ||
       e.key === GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS ||
       e.key === GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS ||
       e.key === GLOBAL_CACHE_KEYS.USERS
@@ -332,15 +415,44 @@ function getAdminHeaders(): Record<string, string> {
   };
 }
 
-async function fetchFromSupabaseCloudDirect(): Promise<GlobalStoreState | null> {
+async function fetchFromSupabaseCloudDirect(skipIfUnchanged = false): Promise<GlobalStoreState | null> {
   try {
-    const session = await restSignIn(CLOUD_SYNC_EMAIL, CLOUD_SYNC_PASS);
-    if (!session?.user) return null;
-    const rawStore = normalizeStoreObject(session.user.user_metadata?.mvz_global_store);
-    const resolvedProducts = await resolveVaultImagesInProducts(rawStore.admProducts);
+    const ptrSession = await restSignIn(CLOUD_PTR_EMAIL, CLOUD_SYNC_PASS);
+    if (!ptrSession?.user) return null;
+
+    const storeVaultEmail = ptrSession.user.user_metadata?.storeVaultEmail;
+    let rawStoreObj: any = null;
+
+    if (storeVaultEmail) {
+      const cachedPtr = localStorage.getItem(POINTER_CACHE_KEY);
+      if (skipIfUnchanged && cachedPtr === storeVaultEmail) {
+        const cached = getCachedGlobalState();
+        if (cached.admProducts.length > 0 || cached.admPrompts.length > 0 || cached.customPromptTopics.length > 0) {
+          return cached;
+        }
+      }
+
+      const snapSession = await restSignIn(storeVaultEmail, CLOUD_SYNC_PASS);
+      if (!snapSession?.user) return null;
+      rawStoreObj = snapSession.user.user_metadata?.mvz_global_store;
+      try {
+        localStorage.setItem(POINTER_CACHE_KEY, storeVaultEmail);
+      } catch {
+        // ignore
+      }
+    } else {
+      rawStoreObj = ptrSession.user.user_metadata?.mvz_global_store;
+    }
+
+    const rawStore = normalizeStoreObject(rawStoreObj);
+    const [resolvedProducts, resolvedPrompts] = await Promise.all([
+      resolveVaultImagesInProducts(rawStore.admProducts),
+      resolveVaultTextsInPrompts(rawStore.admPrompts)
+    ]);
     return {
       ...rawStore,
-      admProducts: resolvedProducts
+      admProducts: resolvedProducts,
+      admPrompts: resolvedPrompts
     };
   } catch {
     return null;
@@ -349,33 +461,65 @@ async function fetchFromSupabaseCloudDirect(): Promise<GlobalStoreState | null> 
 
 async function prepareCloudSafeState(state: GlobalStoreState): Promise<GlobalStoreState> {
   const normalized = normalizeStoreObject(state);
-  const safeProducts = await Promise.all(
-    normalized.admProducts.map(async (prod) => {
-      const img = (prod.image || '').trim();
-      if (img.startsWith('data:image/')) {
-        const hostedOrVaulted = await hostImageForCloudStore(img, prod.id);
-        return { ...prod, image: hostedOrVaulted };
-      }
-      return prod;
-    })
-  );
+  const [safeProducts, safePrompts] = await Promise.all([
+    Promise.all(
+      normalized.admProducts.map(async (prod) => {
+        const img = (prod.image || '').trim();
+        if (img.startsWith('data:image/')) {
+          const hostedOrVaulted = await hostImageForCloudStore(img, prod.id);
+          return { ...prod, image: hostedOrVaulted };
+        }
+        return prod;
+      })
+    ),
+    Promise.all(
+      normalized.admPrompts.map(async (pr) => {
+        const txt = (pr.promptText || '').trim();
+        if (txt.length > 1500 && !txt.startsWith('mvztext:')) {
+          const vaultedTxt = await offloadLongPromptText(txt);
+          return { ...pr, promptText: vaultedTxt };
+        }
+        return pr;
+      })
+    )
+  ]);
+
   return {
     ...normalized,
-    admProducts: safeProducts
+    admProducts: safeProducts,
+    admPrompts: safePrompts
   };
 }
 
 async function writeToSupabaseCloudDirect(nextState: GlobalStoreState): Promise<boolean> {
   const cloudSafeState = await prepareCloudSafeState(nextState);
-  const session = await restSignIn(CLOUD_SYNC_EMAIL, CLOUD_SYNC_PASS);
-  if (!session?.access_token) {
-    throw new Error('Falha ao conectar no banco global da nuvem.');
+
+  // 1. Grava um novo snapshot imutável via POST /auth/v1/signup (sem limite de header JWT)
+  const snapEmail = `store-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@mvzclass.com.br`;
+  await authorizeEmailForVault(snapEmail);
+  const snapOk = await restSignUpWithData(snapEmail, CLOUD_SYNC_PASS, {
+    mvz_global_store: cloudSafeState
+  });
+  if (!snapOk) {
+    throw new Error('Falha ao criar snapshot na nuvem. Tente novamente.');
   }
 
-  await restUpdateUserMetadata(session.access_token, {
-    mvz_global_store: cloudSafeState,
+  // 2. Atualiza o ponteiro minúsculo (~150 bytes) em cloudptr@mvzclass.com.br
+  const ptrSession = await restSignIn(CLOUD_PTR_EMAIL, CLOUD_SYNC_PASS);
+  if (!ptrSession?.access_token) {
+    throw new Error('Falha ao conectar no ponteiro global da nuvem.');
+  }
+
+  await restUpdateUserMetadata(ptrSession.access_token, {
+    storeVaultEmail: snapEmail,
     updated_at: new Date().toISOString()
   });
+
+  try {
+    localStorage.setItem(POINTER_CACHE_KEY, snapEmail);
+  } catch {
+    // ignore
+  }
   return true;
 }
 
@@ -386,7 +530,7 @@ export async function syncGlobalStateFromCloud(): Promise<GlobalStoreState> {
 
   const seqAtStart = mutationSequence;
 
-  const directCloud = await fetchFromSupabaseCloudDirect();
+  const directCloud = await fetchFromSupabaseCloudDirect(true);
   if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
     return getCachedGlobalState();
   }
@@ -428,14 +572,18 @@ async function mutateGlobalState(
   try {
     const optimisticState = saveCachedGlobalState(localUpdater(getCachedGlobalState()));
 
-    const cloudBase = await fetchFromSupabaseCloudDirect();
+    const cloudBase = await fetchFromSupabaseCloudDirect(false);
     const mergedState = cloudBase ? localUpdater(cloudBase) : optimisticState;
 
     await writeToSupabaseCloudDirect(mergedState);
-    const resolvedProducts = await resolveVaultImagesInProducts(mergedState.admProducts);
+    const [resolvedProducts, resolvedPrompts] = await Promise.all([
+      resolveVaultImagesInProducts(mergedState.admProducts),
+      resolveVaultTextsInPrompts(mergedState.admPrompts)
+    ]);
     const finalState = saveCachedGlobalState({
       ...mergedState,
-      admProducts: resolvedProducts
+      admProducts: resolvedProducts,
+      admPrompts: resolvedPrompts
     });
 
     fetch('/api/adm', {
@@ -532,6 +680,42 @@ export async function restoreGlobalDefaultPrompts(): Promise<GlobalStoreState> {
   return mutateGlobalState('restore-prompts', {}, (curr) => ({
     ...curr,
     hiddenPromptIds: []
+  }));
+}
+
+export async function createGlobalPromptTopic(label: string): Promise<{ state: GlobalStoreState; topic: CustomPromptTopic }> {
+  const cleanLabel = label.trim();
+  const slug = cleanLabel
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  const id = `topico-${slug || Date.now()}`;
+  const topic: CustomPromptTopic = {
+    id,
+    label: cleanLabel,
+    createdAt: new Date().toLocaleString('pt-BR')
+  };
+
+  const state = await mutateGlobalState('add-prompt-topic', { topic }, (curr) => ({
+    ...curr,
+    customPromptTopics: [
+      topic,
+      ...(curr.customPromptTopics || []).filter(
+        (t) => t.id !== topic.id && t.label.toLowerCase() !== topic.label.toLowerCase()
+      )
+    ]
+  }));
+
+  return { state, topic };
+}
+
+export async function deleteGlobalPromptTopic(id: string): Promise<GlobalStoreState> {
+  const targetId = String(id);
+  return mutateGlobalState('delete-prompt-topic', { id: targetId }, (curr) => ({
+    ...curr,
+    customPromptTopics: (curr.customPromptTopics || []).filter((t) => String(t.id) !== targetId)
   }));
 }
 

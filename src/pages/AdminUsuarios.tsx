@@ -22,7 +22,9 @@ import {
   Sparkles,
   Film,
   ExternalLink,
-  X
+  X,
+  Plus,
+  FolderPlus
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { defaultRegisteredEmails } from '../data/defaultUsers';
@@ -39,6 +41,8 @@ import {
   publishGlobalPrompt,
   deleteGlobalPrompt,
   restoreGlobalDefaultPrompts,
+  createGlobalPromptTopic,
+  deleteGlobalPromptTopic,
   registerManualUserInCloud,
   type GlobalProductItem
 } from '../lib/globalStore';
@@ -187,6 +191,9 @@ export function AdminUsuarios() {
   const [publishingPrompt, setPublishingPrompt] = useState(false);
   const [promptFeedback, setPromptFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [restoringPrompts, setRestoringPrompts] = useState(false);
+  const [showNewTopicForm, setShowNewTopicForm] = useState(false);
+  const [newTopicLabel, setNewTopicLabel] = useState('');
+  const [creatingTopic, setCreatingTopic] = useState(false);
 
   // =========================================================================
   // 3. ESTADO: CADASTRAR USUÁRIO MANUALMENTE & BUSCA DE USUÁRIOS
@@ -473,6 +480,51 @@ export function AdminUsuarios() {
       alert(err?.message || 'Erro ao restaurar prompts.');
     } finally {
       setRestoringPrompts(false);
+    }
+  };
+
+  const allPromptCategories = useMemo(() => {
+    const customList = (globalState.customPromptTopics || []).map((t) => ({
+      id: t.id,
+      label: t.label
+    }));
+    return [...PROMPT_CATEGORIES, ...customList];
+  }, [globalState.customPromptTopics]);
+
+  const handleCreatePromptTopic = async () => {
+    const clean = newTopicLabel.trim();
+    if (!clean) {
+      setPromptFeedback({ type: 'err', msg: 'Digite o nome do novo tópico de prompt.' });
+      return;
+    }
+    setCreatingTopic(true);
+    setPromptFeedback(null);
+    try {
+      const { state, topic } = await createGlobalPromptTopic(clean);
+      setGlobalState(state);
+      setPromptCategory(topic.id);
+      setNewTopicLabel('');
+      setShowNewTopicForm(false);
+      setPromptFeedback({
+        type: 'ok',
+        msg: `Tópico "${topic.label}" criado para todos os usuários e já selecionado!`
+      });
+    } catch (err: any) {
+      setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao criar tópico.' });
+    } finally {
+      setCreatingTopic(false);
+    }
+  };
+
+  const handleDeletePromptTopic = async (topicId: string) => {
+    try {
+      const next = await deleteGlobalPromptTopic(topicId);
+      setGlobalState(next);
+      if (promptCategory === topicId) {
+        setPromptCategory('animacoes');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Erro ao remover tópico.');
     }
   };
 
@@ -1142,15 +1194,25 @@ export function AdminUsuarios() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-white/70 uppercase tracking-wider block mb-1.5">
-                  Categoria
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-bold text-white/70 uppercase tracking-wider">
+                    Tópico / Categoria
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewTopicForm((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00e5ff] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {showNewTopicForm ? 'Fechar' : 'Novo Tópico'}
+                  </button>
+                </div>
                 <select
                   value={promptCategory}
                   onChange={(e) => setPromptCategory(e.target.value)}
                   className="w-full bg-[#030306] border border-white/10 rounded-xl px-3.5 py-3 text-sm text-white focus:outline-none focus:border-[#00e5ff]"
                 >
-                  {PROMPT_CATEGORIES.map((c) => (
+                  {allPromptCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
                     </option>
@@ -1158,6 +1220,64 @@ export function AdminUsuarios() {
                 </select>
               </div>
             </div>
+
+            {/* Criar Novo Tópico de Prompt (Global para Todos) */}
+            {showNewTopicForm && (
+              <div className="bg-[#030306] border border-[#00e5ff]/30 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#00e5ff]">
+                  <FolderPlus className="w-4 h-4" />
+                  <span>Criar Novo Tópico na Biblioteca de Prompts</span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newTopicLabel}
+                    onChange={(e) => setNewTopicLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCreatePromptTopic();
+                      }
+                    }}
+                    placeholder="Ex: Achadinhos, Beleza, Casa & Cozinha..."
+                    className="flex-1 bg-[#08080e] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#00e5ff]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreatePromptTopic}
+                    disabled={creatingTopic}
+                    className="px-4 py-2.5 rounded-xl bg-[#00e5ff] hover:bg-[#00c8e0] text-black font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {creatingTopic ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                    Criar Tópico
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(globalState.customPromptTopics || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-white/40 mr-1">
+                  Tópicos criados:
+                </span>
+                {globalState.customPromptTopics.map((topic) => (
+                  <span
+                    key={topic.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#00e5ff]/10 border border-[#00e5ff]/30 text-[#00e5ff] text-[11px] font-bold"
+                  >
+                    {topic.label}
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePromptTopic(topic.id)}
+                      title="Remover tópico"
+                      className="text-white/50 hover:text-red-400 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Prompt (para o usuário copiar) */}
             <div>
@@ -1249,7 +1369,7 @@ export function AdminUsuarios() {
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">{pr.title}</p>
                         <p className="text-[11px] text-[#00e5ff]">
-                          {getCategoryLabel(pr.category)}
+                          {getCategoryLabel(pr.category, globalState.customPromptTopics)}
                         </p>
                       </div>
                     </div>

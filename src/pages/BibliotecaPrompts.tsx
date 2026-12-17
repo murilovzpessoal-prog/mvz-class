@@ -22,7 +22,8 @@ import {
   syncGlobalStateFromCloud,
   deleteGlobalPrompt,
   restoreGlobalDefaultPrompts,
-  isCurrentUserAdmin
+  isCurrentUserAdmin,
+  type CustomPromptTopic
 } from '../lib/globalStore';
 
 const CATEGORIES = [
@@ -43,7 +44,10 @@ const CATEGORIES = [
   { id: 'favorites', label: 'Favoritos' }
 ];
 
-export function getCategoryLabel(cat: string): string {
+export function getCategoryLabel(cat: string, customTopics: CustomPromptTopic[] = []): string {
+  const customMatch = customTopics.find((t) => t.id === cat);
+  if (customMatch) return customMatch.label;
+
   const map: Record<string, string> = {
     animacoes: 'Animações',
     selfie: 'Imagens',
@@ -107,6 +111,7 @@ export function getPromptPosterUrl(prompt: PromptItem): string {
 
 interface PromptCardProps {
   prompt: PromptItem;
+  categoryLabel: string;
   index: number;
   isFav: boolean;
   isAdmin: boolean;
@@ -123,6 +128,7 @@ interface PromptCardProps {
 // Card isolado com React.memo: passar o mouse em um card NÃO re-renderiza os outros cards da página (zero lag)
 const PromptCard = React.memo(function PromptCard({
   prompt,
+  categoryLabel,
   index,
   isFav,
   isAdmin,
@@ -256,7 +262,7 @@ const PromptCard = React.memo(function PromptCard({
             </span>
           )}
           <span className="px-2.5 py-1 rounded-full bg-black/80 border border-white/15 text-white text-[9px] font-bold uppercase tracking-wider">
-            {getCategoryLabel(prompt.category)}
+            {categoryLabel}
           </span>
         </div>
 
@@ -629,6 +635,15 @@ export function BibliotecaPrompts() {
     }
   };
 
+  const allCategories = useMemo(() => {
+    const customs = (globalState.customPromptTopics || []).map((t) => ({
+      id: t.id,
+      label: t.label,
+      isCustomTopic: true
+    }));
+    return [CATEGORIES[0], ...customs, ...CATEGORIES.slice(1)];
+  }, [globalState.customPromptTopics]);
+
   return (
     <div className="w-full max-w-7xl mx-auto pb-16">
       {/* Header */}
@@ -689,7 +704,7 @@ export function BibliotecaPrompts() {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
-          {CATEGORIES.map((cat) => {
+          {allCategories.map((cat) => {
             const active = selectedCategory === cat.id;
             return (
               <button
@@ -733,6 +748,7 @@ export function BibliotecaPrompts() {
               <PromptCard
                 key={prompt.id}
                 prompt={prompt}
+                categoryLabel={getCategoryLabel(prompt.category, globalState.customPromptTopics)}
                 index={index}
                 isFav={favorites.includes(prompt.id)}
                 isAdmin={isAdmin}
@@ -804,7 +820,7 @@ export function BibliotecaPrompts() {
                       </span>
                     )}
                     <span className="px-2.5 py-1 rounded-full bg-white/10 text-white/80 text-[10px] font-bold uppercase tracking-wider">
-                      {getCategoryLabel(activeModalPrompt.category)}
+                      {getCategoryLabel(activeModalPrompt.category, globalState.customPromptTopics)}
                     </span>
                   </div>
                   <button
