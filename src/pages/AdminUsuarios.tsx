@@ -24,12 +24,14 @@ import {
   ExternalLink,
   X,
   Plus,
-  FolderPlus
+  FolderPlus,
+  Image as ImageIcon,
+  Video
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { defaultRegisteredEmails } from '../data/defaultUsers';
 import { LoopVideo } from '../components/LoopVideo';
-import { getCategoryLabel } from './BibliotecaPrompts';
+import { getCategoryLabel, isRealVideoPrompt, getPromptPosterUrl } from './BibliotecaPrompts';
 import { normalizeExternalLink, resolveVideoUrl } from '../lib/videoResolver';
 import {
   ADMIN_EMAIL,
@@ -43,6 +45,8 @@ import {
   restoreGlobalDefaultPrompts,
   createGlobalPromptTopic,
   deleteGlobalPromptTopic,
+  createGlobalProductFilter,
+  deleteGlobalProductFilter,
   registerManualUserInCloud,
   type GlobalProductItem
 } from '../lib/globalStore';
@@ -175,15 +179,27 @@ export function AdminUsuarios() {
   const [publishingProduct, setPublishingProduct] = useState(false);
   const [productFeedback, setProductFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [restoringProducts, setRestoringProducts] = useState(false);
+  const [showNewProdFilterForm, setShowNewProdFilterForm] = useState(false);
+  const [newProdFilterLabel, setNewProdFilterLabel] = useState('');
+  const [creatingProdFilter, setCreatingProdFilter] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // =========================================================================
-  // 2. ESTADO: ADICIONAR PROMPT EM VÍDEO (PARA TODOS)
+  // 2. ESTADO: ADICIONAR PROMPT EM VÍDEO OU IMAGEM DE REFERÊNCIA (PARA TODOS)
   // =========================================================================
+  const [promptMediaType, setPromptMediaType] = useState<'video' | 'image'>('video');
   const [promptRawVideoUrl, setPromptRawVideoUrl] = useState('');
   const [promptResolvedVideoUrl, setPromptResolvedVideoUrl] = useState('');
   const [videoStatus, setVideoStatus] = useState<'idle' | 'converting' | 'ready' | 'error'>('idle');
   const [videoErrorMsg, setVideoErrorMsg] = useState('');
+  const [uploadingVideoFile, setUploadingVideoFile] = useState(false);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [promptImageTab, setPromptImageTab] = useState<'upload' | 'url'>('upload');
+  const [promptUploadedImg, setPromptUploadedImg] = useState('');
+  const [promptImageUrl, setPromptImageUrl] = useState('');
+  const [isDraggingPromptImage, setIsDraggingPromptImage] = useState(false);
+  const promptImgInputRef = useRef<HTMLInputElement | null>(null);
   const [promptTitle, setPromptTitle] = useState('');
   const [promptCategory, setPromptCategory] = useState('animacoes');
   const [promptText, setPromptText] = useState('');
@@ -314,6 +330,49 @@ export function AdminUsuarios() {
     }
   };
 
+  const allProductCategories = useMemo(() => {
+    const defaults = ['Moda Feminina', 'Fitness', 'Plus Size', 'Praia & Verão', 'Acessórios', 'Geral'];
+    const customLabels = (globalState.customProductFilters || []).map((f) => f.label);
+    return Array.from(new Set([...defaults, ...customLabels]));
+  }, [globalState.customProductFilters]);
+
+  const handleCreateProductFilter = async () => {
+    const clean = newProdFilterLabel.trim();
+    if (!clean) {
+      setProductFeedback({ type: 'err', msg: 'Digite o nome do novo filtro de produto.' });
+      return;
+    }
+    setCreatingProdFilter(true);
+    setProductFeedback(null);
+    try {
+      const { state, filter } = await createGlobalProductFilter(clean);
+      setGlobalState(state);
+      setProductCategory(filter.label);
+      setNewProdFilterLabel('');
+      setShowNewProdFilterForm(false);
+      setProductFeedback({
+        type: 'ok',
+        msg: `Filtro "${filter.label}" criado para todos os usuários e já selecionado!`
+      });
+    } catch (err: any) {
+      setProductFeedback({ type: 'err', msg: err?.message || 'Erro ao criar filtro de produto.' });
+    } finally {
+      setCreatingProdFilter(false);
+    }
+  };
+
+  const handleDeleteProductFilter = async (filterId: string, filterLabel: string) => {
+    try {
+      const next = await deleteGlobalProductFilter(filterId);
+      setGlobalState(next);
+      if (productCategory === filterLabel) {
+        setProductCategory('Moda Feminina');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Erro ao remover filtro.');
+    }
+  };
+
   // Publicar Produto Global
   const handlePublishProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,14 +392,27 @@ export function AdminUsuarios() {
       return;
     }
 
+    let chosenCategory = productCategory.trim();
+    if (showNewProdFilterForm && newProdFilterLabel.trim()) {
+      try {
+        const { state, filter } = await createGlobalProductFilter(newProdFilterLabel.trim());
+        setGlobalState(state);
+        chosenCategory = filter.label;
+        setNewProdFilterLabel('');
+        setShowNewProdFilterForm(false);
+      } catch {
+        // usa categoria digitada
+      }
+    }
+
     const normalizedLink = normalizeExternalLink(productLink);
-    const isPlus = productCategory.toLowerCase().includes('plus');
+    const isPlus = chosenCategory.toLowerCase().includes('plus');
 
     const newProduct: GlobalProductItem = {
       id: `adm-prod-${Date.now()}`,
       name: productName.trim().toUpperCase(),
       price: productPrice.trim(),
-      category: productCategory.trim(),
+      category: chosenCategory,
       commission: productCommission.trim(),
       link: normalizedLink,
       image: activeImage,
@@ -392,53 +464,170 @@ export function AdminUsuarios() {
     }
   };
 
-  // Publicar Prompt Global com Vídeo em Loop
+  const handlePromptImagePaste = async (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        e.preventDefault();
+        const file = items[i].getAsFile();
+        if (file) {
+          try {
+            const compressed = await compressProductImage(file);
+            setPromptImageTab('upload');
+            setPromptUploadedImg(compressed);
+            setPromptFeedback(null);
+          } catch (err: any) {
+            setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao colar imagem.' });
+          }
+        }
+        return;
+      }
+    }
+  };
+
+  const handlePromptImageFileSelect = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setPromptFeedback({ type: 'err', msg: 'Selecione um arquivo de imagem válido (JPG, PNG, WEBP).' });
+      return;
+    }
+    try {
+      const compressed = await compressProductImage(file);
+      setPromptUploadedImg(compressed);
+      setPromptFeedback(null);
+    } catch (err: any) {
+      setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao comprimir imagem.' });
+    }
+  };
+
+  const handleVideoFileUpload = async (file: File) => {
+    if (!file.type.startsWith('video/')) {
+      setPromptFeedback({ type: 'err', msg: 'Selecione um arquivo de vídeo (.mp4, .mov ou .webm).' });
+      return;
+    }
+    setUploadingVideoFile(true);
+    setVideoStatus('converting');
+    setVideoErrorMsg('');
+    setPromptFeedback(null);
+    try {
+      const formData = new FormData();
+      formData.append('video', file);
+      const res = await fetch('https://api.imgur.com/3/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Client-ID 546c25a59c58ad7'
+        },
+        body: formData
+      });
+      if (!res.ok) {
+        throw new Error('O servidor de vídeo recusou ou o arquivo é grande demais. Cole o link direto do Imgur/Dropbox.');
+      }
+      const json = await res.json();
+      const uploadedUrl = (json?.data?.mp4 || json?.data?.link || '').replace(/^http:/i, 'https:');
+      if (!uploadedUrl) {
+        throw new Error('Não foi possível obter o link .mp4 após o envio. Cole a URL do vídeo.');
+      }
+      setPromptRawVideoUrl(uploadedUrl);
+      setPromptResolvedVideoUrl(uploadedUrl);
+      setVideoStatus('ready');
+    } catch (err: any) {
+      setVideoStatus('error');
+      setVideoErrorMsg(err?.message || 'Falha ao subir vídeo.');
+    } finally {
+      setUploadingVideoFile(false);
+    }
+  };
+
+  // Publicar Prompt Global (Vídeo em Loop ou Imagem de Referência)
   const handlePublishPrompt = async (e: React.FormEvent) => {
     e.preventDefault();
     setPromptFeedback(null);
 
-    if (!promptRawVideoUrl.trim()) {
-      setPromptFeedback({ type: 'err', msg: 'Cole a URL do vídeo hospedado.' });
-      return;
-    }
-
-    // Garante resolução antes de publicar
-    const resolved = await resolveVideoUrl(promptRawVideoUrl);
-    if (resolved.error || !resolved.url) {
-      setVideoStatus('error');
-      setVideoErrorMsg(resolved.error || 'Link de vídeo inválido.');
-      setPromptFeedback({
-        type: 'err',
-        msg: resolved.error || 'Não foi possível validar o vídeo .mp4. Verifique o link para não criar card preto.'
-      });
-      return;
-    }
-
     if (!promptTitle.trim()) {
-      setPromptFeedback({ type: 'err', msg: 'Informe o nome do prompt.' });
+      setPromptFeedback({ type: 'err', msg: 'Informe o nome do prompt ou referência.' });
       return;
     }
 
-    if (!promptText.trim()) {
-      setPromptFeedback({ type: 'err', msg: 'Informe o texto do prompt para o usuário copiar.' });
-      return;
+    let targetCategory = promptCategory;
+    if (showNewTopicForm && newTopicLabel.trim()) {
+      try {
+        const { state, topic } = await createGlobalPromptTopic(newTopicLabel.trim());
+        setGlobalState(state);
+        targetCategory = topic.id;
+        setNewTopicLabel('');
+        setShowNewTopicForm(false);
+      } catch (err: any) {
+        setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao criar novo filtro.' });
+        return;
+      }
     }
 
-    const cleanDesc = promptDesc.trim()
-      ? promptDesc.trim()
-      : promptText.trim().slice(0, 140) + (promptText.trim().length > 140 ? '...' : '');
+    let newPrompt: PromptItem;
 
-    const newPrompt: PromptItem = {
-      id: `adm-prompt-${Date.now()}`,
-      title: promptTitle.trim().toUpperCase(),
-      category: promptCategory,
-      desc: cleanDesc,
-      promptText: promptText.trim(),
-      videoUrl: resolved.url,
-      isNew: true,
-      isCustom: true,
-      createdAt: new Date().toLocaleString('pt-BR')
-    };
+    if (promptMediaType === 'image') {
+      const activeImg = promptImageTab === 'upload' ? promptUploadedImg : promptImageUrl.trim();
+      if (!activeImg) {
+        setPromptFeedback({ type: 'err', msg: 'Adicione uma imagem de referência (subindo foto ou colando URL).' });
+        return;
+      }
+      const hasPromptText = Boolean(promptText.trim());
+      const cleanDesc = promptDesc.trim()
+        ? promptDesc.trim()
+        : hasPromptText
+        ? promptText.trim().slice(0, 140) + (promptText.trim().length > 140 ? '...' : '')
+        : 'Imagem de referência. Clique para baixar.';
+
+      newPrompt = {
+        id: `adm-prompt-${Date.now()}`,
+        title: promptTitle.trim().toUpperCase(),
+        category: targetCategory,
+        desc: cleanDesc,
+        promptText: promptText.trim(),
+        thumbnailUrl: activeImg,
+        videoUrl: activeImg,
+        isDownloadOnly: !hasPromptText,
+        isNew: true,
+        isCustom: true,
+        createdAt: new Date().toLocaleString('pt-BR')
+      };
+    } else {
+      if (!promptRawVideoUrl.trim()) {
+        setPromptFeedback({ type: 'err', msg: 'Cole a URL do vídeo hospedado ou suba um arquivo .mp4.' });
+        return;
+      }
+
+      const resolved = await resolveVideoUrl(promptRawVideoUrl);
+      if (resolved.error || !resolved.url) {
+        setVideoStatus('error');
+        setVideoErrorMsg(resolved.error || 'Link de vídeo inválido.');
+        setPromptFeedback({
+          type: 'err',
+          msg: resolved.error || 'Não foi possível validar o vídeo .mp4. Verifique o link para não criar card preto.'
+        });
+        return;
+      }
+
+      if (!promptText.trim()) {
+        setPromptFeedback({ type: 'err', msg: 'Informe o texto do prompt para o usuário copiar.' });
+        return;
+      }
+
+      const cleanDesc = promptDesc.trim()
+        ? promptDesc.trim()
+        : promptText.trim().slice(0, 140) + (promptText.trim().length > 140 ? '...' : '');
+
+      newPrompt = {
+        id: `adm-prompt-${Date.now()}`,
+        title: promptTitle.trim().toUpperCase(),
+        category: targetCategory,
+        desc: cleanDesc,
+        promptText: promptText.trim(),
+        videoUrl: resolved.url,
+        isNew: true,
+        isCustom: true,
+        createdAt: new Date().toLocaleString('pt-BR')
+      };
+    }
 
     setPublishingPrompt(true);
     try {
@@ -448,15 +637,20 @@ export function AdminUsuarios() {
       setPromptResolvedVideoUrl('');
       setVideoStatus('idle');
       setVideoErrorMsg('');
+      setPromptUploadedImg('');
+      setPromptImageUrl('');
       setPromptTitle('');
       setPromptText('');
       setPromptDesc('');
       setPromptFeedback({
         type: 'ok',
-        msg: 'Prompt em vídeo publicado com sucesso! Já está rodando em loop na Biblioteca de Prompts de todos os alunos.'
+        msg:
+          promptMediaType === 'image'
+            ? 'Imagem de referência publicada com sucesso! Já está visível na Biblioteca de Prompts de todos os alunos.'
+            : 'Prompt em vídeo publicado com sucesso! Já está rodando em loop na Biblioteca de Prompts de todos os alunos.'
       });
     } catch (err: any) {
-      setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao publicar prompt.' });
+      setPromptFeedback({ type: 'err', msg: err?.message || 'Erro ao publicar.' });
     } finally {
       setPublishingPrompt(false);
     }
@@ -949,20 +1143,29 @@ export function AdminUsuarios() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-white/70 uppercase tracking-wider block mb-1.5">
-                  Categoria
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-bold text-white/70 uppercase tracking-wider">
+                    Filtro / Categoria
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewProdFilterForm((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#ff007f] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {showNewProdFilterForm ? 'Fechar' : 'Novo Filtro'}
+                  </button>
+                </div>
                 <select
                   value={productCategory}
                   onChange={(e) => setProductCategory(e.target.value)}
                   className="w-full bg-[#030306] border border-white/10 rounded-xl px-3.5 py-3 text-sm text-white focus:outline-none focus:border-[#00e5ff]"
                 >
-                  <option value="Moda Feminina">Moda Feminina</option>
-                  <option value="Fitness">Fitness</option>
-                  <option value="Plus Size">Plus Size</option>
-                  <option value="Praia & Verão">Praia & Verão</option>
-                  <option value="Acessórios">Acessórios</option>
-                  <option value="Geral">Geral</option>
+                  {allProductCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -979,6 +1182,64 @@ export function AdminUsuarios() {
                 />
               </div>
             </div>
+
+            {/* Criar Novo Filtro de Produto (Global para Todos) */}
+            {showNewProdFilterForm && (
+              <div className="bg-[#030306] border border-[#ff007f]/30 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#ff007f]">
+                  <FolderPlus className="w-4 h-4" />
+                  <span>Criar Novo Filtro na Aba Produtos</span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newProdFilterLabel}
+                    onChange={(e) => setNewProdFilterLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCreateProductFilter();
+                      }
+                    }}
+                    placeholder="Ex: Achadinhos Virais, Eletrônicos, Casa..."
+                    className="flex-1 bg-[#08080e] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#ff007f]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateProductFilter}
+                    disabled={creatingProdFilter}
+                    className="px-4 py-2.5 rounded-xl bg-[#ff007f] hover:bg-[#e00070] text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {creatingProdFilter ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                    Criar Filtro
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(globalState.customProductFilters || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-white/40 mr-1">
+                  Filtros de produtos:
+                </span>
+                {globalState.customProductFilters.map((flt) => (
+                  <span
+                    key={flt.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ff007f]/10 border border-[#ff007f]/30 text-[#ff007f] text-[11px] font-bold"
+                  >
+                    {flt.label}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProductFilter(flt.id, flt.label)}
+                      title="Remover filtro"
+                      className="text-white/50 hover:text-red-400 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Link de Redirecionamento */}
             <div>
@@ -1086,8 +1347,8 @@ export function AdminUsuarios() {
                 <BrainCircuit className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-white">Adicionar Prompt (Para Todos)</h2>
-                <p className="text-xs text-white/45">Cria card com vídeo em loop na Biblioteca de Prompts</p>
+                <h2 className="text-lg font-black text-white">Adicionar Prompt ou Imagem (Para Todos)</h2>
+                <p className="text-xs text-white/45">Publique vídeos em loop, imagens de referência e novos filtros</p>
               </div>
             </div>
 
@@ -1104,78 +1365,267 @@ export function AdminUsuarios() {
             )}
           </div>
 
-          <form onSubmit={handlePublishPrompt} className="space-y-4">
-            {/* URL do Vídeo Hospedado + Prévia Ao Vivo em Loop */}
-            <div>
-              <label className="text-xs font-bold text-white/70 uppercase tracking-wider block mb-1.5">
-                URL do Vídeo Hospedado * (Imgur, Dropbox, Drive ou .mp4)
-              </label>
-              <input
-                type="text"
-                required
-                value={promptRawVideoUrl}
-                onChange={(e) => setPromptRawVideoUrl(e.target.value)}
-                placeholder="Ex: https://imgur.com/a/ID ou https://i.imgur.com/ID.mp4"
-                className="w-full bg-[#030306] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#00e5ff]"
-              />
+          <form onSubmit={handlePublishPrompt} onPaste={promptMediaType === 'image' ? handlePromptImagePaste : undefined} className="space-y-4">
+            {/* Seletor de Tipo: Vídeo em Loop ou Imagem de Referência */}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPromptMediaType('video');
+                  setPromptFeedback(null);
+                }}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                  promptMediaType === 'video'
+                    ? 'bg-[#00e5ff]/15 border-[#00e5ff]/50 text-[#00e5ff]'
+                    : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+                }`}
+              >
+                <Video className="w-4 h-4" />
+                Vídeo em Loop (.mp4)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromptMediaType('image');
+                  setPromptFeedback(null);
+                }}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                  promptMediaType === 'image'
+                    ? 'bg-[#00e5ff]/15 border-[#00e5ff]/50 text-[#00e5ff]'
+                    : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4" />
+                Imagem de Referência
+              </button>
+            </div>
 
-              {/* Status da Conversão + Player Preview em Loop */}
-              {promptRawVideoUrl.trim() !== '' && (
-                <div className="mt-3 bg-[#030306] border border-white/10 rounded-2xl p-3.5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    {videoStatus === 'converting' && (
-                      <span className="text-xs font-bold text-[#00e5ff] flex items-center gap-2">
+            {promptMediaType === 'video' ? (
+              /* URL do Vídeo Hospedado ou Upload MP4 + Prévia Ao Vivo em Loop */
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-bold text-white/70 uppercase tracking-wider">
+                    Vídeo (.mp4 ou Link Hospedado) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => videoFileInputRef.current?.click()}
+                    disabled={uploadingVideoFile}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#00e5ff] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {uploadingVideoFile ? (
+                      <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Convertendo link...
-                      </span>
+                        Enviando vídeo...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5" />
+                        Subir arquivo .mp4
+                      </>
                     )}
-                    {videoStatus === 'ready' && (
-                      <span className="text-xs font-bold text-[#00ff66] flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4" />
-                        Vídeo carregado e rodando em loop!
-                      </span>
-                    )}
-                    {videoStatus === 'error' && (
-                      <span className="text-xs font-bold text-red-400 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
-                        {videoErrorMsg || 'Erro ao carregar o vídeo.'}
-                      </span>
+                  </button>
+                  <input
+                    ref={videoFileInputRef}
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleVideoFileUpload(f);
+                    }}
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={promptRawVideoUrl}
+                  onChange={(e) => setPromptRawVideoUrl(e.target.value)}
+                  placeholder="Ex: https://imgur.com/a/ID ou https://i.imgur.com/ID.mp4"
+                  className="w-full bg-[#030306] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#00e5ff]"
+                />
+
+                {/* Status da Conversão + Player Preview em Loop */}
+                {promptRawVideoUrl.trim() !== '' && (
+                  <div className="mt-3 bg-[#030306] border border-white/10 rounded-2xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      {videoStatus === 'converting' && (
+                        <span className="text-xs font-bold text-[#00e5ff] flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Convertendo link...
+                        </span>
+                      )}
+                      {videoStatus === 'ready' && (
+                        <span className="text-xs font-bold text-[#00ff66] flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4" />
+                          Vídeo carregado e rodando em loop!
+                        </span>
+                      )}
+                      {videoStatus === 'error' && (
+                        <span className="text-xs font-bold text-red-400 flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          {videoErrorMsg || 'Erro ao carregar o vídeo.'}
+                        </span>
+                      )}
+                    </div>
+
+                    {promptResolvedVideoUrl && videoStatus !== 'error' && (
+                      <div className="flex items-center gap-4">
+                        <div className="w-24 aspect-[9/14] rounded-xl overflow-hidden bg-black border border-white/15 shrink-0">
+                          <LoopVideo
+                            src={promptResolvedVideoUrl}
+                            className="w-full h-full"
+                            onStatusChange={(st, _url, errMsg) => {
+                              if (st === 'ready') {
+                                setVideoStatus('ready');
+                                setVideoErrorMsg('');
+                              } else if (st === 'error') {
+                                setVideoStatus('error');
+                                setVideoErrorMsg(errMsg || 'Falha ao reproduzir o arquivo .mp4.');
+                              }
+                            }}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 text-xs space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-white/40 block">
+                            Link Direto .MP4 Resolvido:
+                          </span>
+                          <p className="font-mono text-[11px] text-[#00e5ff] truncate">
+                            {promptResolvedVideoUrl}
+                          </p>
+                          <p className="text-[11px] text-white/45">
+                            Prévia ao vivo confirmada para evitar card com tela preta.
+                          </p>
+                        </div>
+                      </div>
                     )}
                   </div>
+                )}
+              </div>
+            ) : (
+              /* Imagem de Referência (Upload/Arraste/Ctrl+V ou Link URL) */
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-white/70 uppercase tracking-wider">
+                    Imagem de Referência *
+                  </label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPromptImageTab('upload')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        promptImageTab === 'upload'
+                          ? 'bg-[#00e5ff] text-black'
+                          : 'bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      Subir Foto / Print
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPromptImageTab('url')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        promptImageTab === 'url'
+                          ? 'bg-[#00e5ff] text-black'
+                          : 'bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      Colar Link URL
+                    </button>
+                  </div>
+                </div>
 
-                  {promptResolvedVideoUrl && videoStatus !== 'error' && (
-                    <div className="flex items-center gap-4">
-                      <div className="w-24 aspect-[9/14] rounded-xl overflow-hidden bg-black border border-white/15 shrink-0">
-                        <LoopVideo
-                          src={promptResolvedVideoUrl}
-                          className="w-full h-full"
-                          onStatusChange={(st, _url, errMsg) => {
-                            if (st === 'ready') {
-                              setVideoStatus('ready');
-                              setVideoErrorMsg('');
-                            } else if (st === 'error') {
-                              setVideoStatus('error');
-                              setVideoErrorMsg(errMsg || 'Falha ao reproduzir o arquivo .mp4.');
-                            }
+                {promptImageTab === 'upload' ? (
+                  <div
+                    onClick={() => promptImgInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingPromptImage(true);
+                    }}
+                    onDragLeave={() => setIsDraggingPromptImage(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDraggingPromptImage(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) handlePromptImageFileSelect(file);
+                    }}
+                    className={`border-2 border-dashed rounded-2xl p-4 text-center cursor-pointer transition-all ${
+                      isDraggingPromptImage
+                        ? 'border-[#00e5ff] bg-[#00e5ff]/10'
+                        : 'border-white/15 bg-[#030306] hover:border-white/30'
+                    }`}
+                  >
+                    <input
+                      ref={promptImgInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handlePromptImageFileSelect(file);
+                      }}
+                    />
+                    {promptUploadedImg ? (
+                      <div className="flex items-center gap-4 text-left">
+                        <img
+                          src={promptUploadedImg}
+                          alt="Prévia referência"
+                          referrerPolicy="no-referrer"
+                          className="w-16 h-22 rounded-xl object-cover border border-white/15 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#00ff66] mb-1">
+                            Imagem de referência carregada!
+                          </p>
+                          <p className="text-[11px] text-white/45">
+                            Clique para trocar ou cole outro print (Ctrl+V).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPromptUploadedImg('');
                           }}
+                          className="p-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-white/50 hover:text-red-400"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="py-2">
+                        <Upload className="w-6 h-6 text-[#00e5ff] mx-auto mb-2" />
+                        <p className="text-xs font-bold text-white/80">
+                          Clique para escolher, arraste a imagem ou cole print (Ctrl+V / Cmd+V)
+                        </p>
+                        <p className="text-[11px] text-white/40 mt-1">
+                          Ideal para Ambientes, Influenciadoras, Trocas e Referências
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="text"
+                      value={promptImageUrl}
+                      onChange={(e) => setPromptImageUrl(e.target.value)}
+                      placeholder="https://i.imgur.com/exemplo.jpg"
+                      className="flex-1 bg-[#030306] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#00e5ff]"
+                    />
+                    {promptImageUrl.trim() && (
+                      <div className="w-12 h-14 rounded-xl overflow-hidden border border-white/15 bg-black shrink-0">
+                        <img
+                          src={promptImageUrl.trim()}
+                          alt="Miniatura"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
                         />
                       </div>
-                      <div className="min-w-0 flex-1 text-xs space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-white/40 block">
-                          Link Direto .MP4 Resolvido:
-                        </span>
-                        <p className="font-mono text-[11px] text-[#00e5ff] truncate">
-                          {promptResolvedVideoUrl}
-                        </p>
-                        <p className="text-[11px] text-white/45">
-                          Prévia ao vivo confirmada para evitar card com tela preta.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Nome do Prompt + Categoria */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1282,14 +1732,20 @@ export function AdminUsuarios() {
             {/* Prompt (para o usuário copiar) */}
             <div>
               <label className="text-xs font-bold text-white/70 uppercase tracking-wider block mb-1.5">
-                Prompt (para o usuário copiar) *
+                {promptMediaType === 'image'
+                  ? 'Prompt (Opcional — deixe vazio para ser apenas download de imagem)'
+                  : 'Prompt (para o usuário copiar) *'}
               </label>
               <textarea
-                required
+                required={promptMediaType === 'video'}
                 rows={4}
                 value={promptText}
                 onChange={(e) => setPromptText(e.target.value)}
-                placeholder="Cole aqui o prompt completo que o aluno irá copiar..."
+                placeholder={
+                  promptMediaType === 'image'
+                    ? 'Opcional: cole um prompt caso queira que o card também tenha botão de copiar...'
+                    : 'Cole aqui o prompt completo que o aluno irá copiar...'
+                }
                 className="w-full bg-[#030306] border border-white/10 rounded-xl p-3.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#00e5ff] resize-y"
               />
             </div>
@@ -1362,8 +1818,15 @@ export function AdminUsuarios() {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 h-14 rounded-lg overflow-hidden bg-black border border-white/10 shrink-0">
-                        {pr.videoUrl ? (
+                        {isRealVideoPrompt(pr) && pr.videoUrl ? (
                           <LoopVideo src={pr.videoUrl} className="w-full h-full" />
+                        ) : getPromptPosterUrl(pr) ? (
+                          <img
+                            src={getPromptPosterUrl(pr)}
+                            alt={pr.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                         ) : null}
                       </div>
                       <div className="min-w-0">

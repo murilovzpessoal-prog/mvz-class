@@ -25,6 +25,7 @@ export const GLOBAL_CACHE_KEYS = {
   PRODUCTS: 'mvz_global_adm_products_v2',
   PROMPTS: 'mvz_global_adm_prompts_v2',
   PROMPT_TOPICS: 'mvz_global_prompt_topics_v2',
+  PRODUCT_FILTERS: 'mvz_global_product_filters_v2',
   HIDDEN_PRODUCTS: 'mvz_global_hidden_products_v2',
   HIDDEN_PROMPTS: 'mvz_global_hidden_prompts_v2',
   USERS: 'mvz_global_adm_users_v2'
@@ -71,6 +72,7 @@ export interface GlobalStoreState {
   admProducts: GlobalProductItem[];
   admPrompts: PromptItem[];
   customPromptTopics: CustomPromptTopic[];
+  customProductFilters: CustomPromptTopic[];
   hiddenProductIds: string[];
   hiddenPromptIds: string[];
   admUsers: ManualUserRecord[];
@@ -251,35 +253,40 @@ async function offloadLongPromptText(promptText: string): Promise<string> {
   return trimmed;
 }
 
+async function resolveVaultUrl(url: string): Promise<string> {
+  const trimmed = (url || '').trim();
+  if (!trimmed.startsWith('mvzvault:')) return url;
+
+  const vaultEmail = trimmed.slice('mvzvault:'.length).trim();
+  if (!vaultEmail) return url;
+
+  const cached = localStorage.getItem(getVaultCacheKey(vaultEmail));
+  if (cached) return cached;
+
+  try {
+    const session = await restSignIn(vaultEmail, CLOUD_SYNC_PASS);
+    if (session?.user?.user_metadata?.img) {
+      const resolvedImg = String(session.user.user_metadata.img);
+      try {
+        localStorage.setItem(getVaultCacheKey(vaultEmail), resolvedImg);
+      } catch {
+        // ignore
+      }
+      return resolvedImg;
+    }
+  } catch {
+    // ignore
+  }
+  return url;
+}
+
 async function resolveVaultImagesInProducts(products: GlobalProductItem[]): Promise<GlobalProductItem[]> {
   return Promise.all(
     products.map(async (prod) => {
       const img = (prod.image || '').trim();
       if (!img.startsWith('mvzvault:')) return prod;
-
-      const vaultEmail = img.slice('mvzvault:'.length).trim();
-      if (!vaultEmail) return prod;
-
-      const cached = localStorage.getItem(getVaultCacheKey(vaultEmail));
-      if (cached) {
-        return { ...prod, image: cached };
-      }
-
-      try {
-        const session = await restSignIn(vaultEmail, CLOUD_SYNC_PASS);
-        if (session?.user?.user_metadata?.img) {
-          const resolvedImg = String(session.user.user_metadata.img);
-          try {
-            localStorage.setItem(getVaultCacheKey(vaultEmail), resolvedImg);
-          } catch {
-            // ignore
-          }
-          return { ...prod, image: resolvedImg };
-        }
-      } catch {
-        // ignore
-      }
-      return prod;
+      const resolved = await resolveVaultUrl(img);
+      return resolved !== img ? { ...prod, image: resolved } : prod;
     })
   );
 }
@@ -287,15 +294,27 @@ async function resolveVaultImagesInProducts(products: GlobalProductItem[]): Prom
 async function resolveVaultTextsInPrompts(prompts: PromptItem[]): Promise<PromptItem[]> {
   return Promise.all(
     prompts.map(async (pr) => {
-      const txt = (pr.promptText || '').trim();
-      if (!txt.startsWith('mvztext:')) return pr;
+      let updated = pr;
+      const thumb = (pr.thumbnailUrl || '').trim();
+      if (thumb.startsWith('mvzvault:')) {
+        const resolvedThumb = await resolveVaultUrl(thumb);
+        if (resolvedThumb !== thumb) updated = { ...updated, thumbnailUrl: resolvedThumb };
+      }
+      const vid = (pr.videoUrl || '').trim();
+      if (vid.startsWith('mvzvault:')) {
+        const resolvedVid = await resolveVaultUrl(vid);
+        if (resolvedVid !== vid) updated = { ...updated, videoUrl: resolvedVid };
+      }
+
+      const txt = (updated.promptText || '').trim();
+      if (!txt.startsWith('mvztext:')) return updated;
 
       const vaultEmail = txt.slice('mvztext:'.length).trim();
-      if (!vaultEmail) return pr;
+      if (!vaultEmail) return updated;
 
       const cached = localStorage.getItem(getTextVaultCacheKey(vaultEmail));
       if (cached) {
-        return { ...pr, promptText: cached };
+        return { ...updated, promptText: cached };
       }
 
       try {
@@ -307,12 +326,12 @@ async function resolveVaultTextsInPrompts(prompts: PromptItem[]): Promise<Prompt
           } catch {
             // ignore
           }
-          return { ...pr, promptText: resolvedTxt };
+          return { ...updated, promptText: resolvedTxt };
         }
       } catch {
         // ignore
       }
-      return pr;
+      return updated;
     })
   );
 }
@@ -322,6 +341,9 @@ export function normalizeStoreObject(store: any): GlobalStoreState {
   const admPrompts: PromptItem[] = Array.isArray(store?.admPrompts) ? store.admPrompts : [];
   const customPromptTopics: CustomPromptTopic[] = Array.isArray(store?.customPromptTopics)
     ? store.customPromptTopics.filter((t: any) => t && t.id && t.label)
+    : [];
+  const customProductFilters: CustomPromptTopic[] = Array.isArray(store?.customProductFilters)
+    ? store.customProductFilters.filter((t: any) => t && t.id && t.label)
     : [];
 
   const hiddenProductIds: string[] = Array.isArray(store?.hiddenProductIds)
@@ -350,6 +372,7 @@ export function normalizeStoreObject(store: any): GlobalStoreState {
     admProducts,
     admPrompts,
     customPromptTopics,
+    customProductFilters,
     hiddenProductIds,
     hiddenPromptIds,
     admUsers
@@ -361,6 +384,7 @@ export function getCachedGlobalState(): GlobalStoreState {
     admProducts: safeParseArray<GlobalProductItem>(localStorage.getItem(GLOBAL_CACHE_KEYS.PRODUCTS)),
     admPrompts: safeParseArray<PromptItem>(localStorage.getItem(GLOBAL_CACHE_KEYS.PROMPTS)),
     customPromptTopics: safeParseArray<CustomPromptTopic>(localStorage.getItem(GLOBAL_CACHE_KEYS.PROMPT_TOPICS)),
+    customProductFilters: safeParseArray<CustomPromptTopic>(localStorage.getItem(GLOBAL_CACHE_KEYS.PRODUCT_FILTERS)),
     hiddenProductIds: safeParseArray<string>(localStorage.getItem(GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS)),
     hiddenPromptIds: safeParseArray<string>(localStorage.getItem(GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS)),
     admUsers: safeParseArray<ManualUserRecord>(localStorage.getItem(GLOBAL_CACHE_KEYS.USERS))
@@ -373,6 +397,7 @@ export function saveCachedGlobalState(rawState: GlobalStoreState): GlobalStoreSt
     localStorage.setItem(GLOBAL_CACHE_KEYS.PRODUCTS, JSON.stringify(state.admProducts));
     localStorage.setItem(GLOBAL_CACHE_KEYS.PROMPTS, JSON.stringify(state.admPrompts));
     localStorage.setItem(GLOBAL_CACHE_KEYS.PROMPT_TOPICS, JSON.stringify(state.customPromptTopics));
+    localStorage.setItem(GLOBAL_CACHE_KEYS.PRODUCT_FILTERS, JSON.stringify(state.customProductFilters));
     localStorage.setItem(GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS, JSON.stringify(state.hiddenProductIds));
     localStorage.setItem(GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS, JSON.stringify(state.hiddenPromptIds));
     localStorage.setItem(GLOBAL_CACHE_KEYS.USERS, JSON.stringify(state.admUsers));
@@ -389,6 +414,7 @@ if (typeof window !== 'undefined') {
       e.key === GLOBAL_CACHE_KEYS.PRODUCTS ||
       e.key === GLOBAL_CACHE_KEYS.PROMPTS ||
       e.key === GLOBAL_CACHE_KEYS.PROMPT_TOPICS ||
+      e.key === GLOBAL_CACHE_KEYS.PRODUCT_FILTERS ||
       e.key === GLOBAL_CACHE_KEYS.HIDDEN_PRODUCTS ||
       e.key === GLOBAL_CACHE_KEYS.HIDDEN_PROMPTS ||
       e.key === GLOBAL_CACHE_KEYS.USERS
@@ -474,12 +500,23 @@ async function prepareCloudSafeState(state: GlobalStoreState): Promise<GlobalSto
     ),
     Promise.all(
       normalized.admPrompts.map(async (pr) => {
-        const txt = (pr.promptText || '').trim();
+        let updated = pr;
+        const thumb = (pr.thumbnailUrl || '').trim();
+        if (thumb.startsWith('data:image/')) {
+          const hostedThumb = await hostImageForCloudStore(thumb, `${pr.id}-thumb`);
+          updated = { ...updated, thumbnailUrl: hostedThumb };
+        }
+        const vid = (pr.videoUrl || '').trim();
+        if (vid.startsWith('data:image/')) {
+          const hostedVid = await hostImageForCloudStore(vid, `${pr.id}-vid`);
+          updated = { ...updated, videoUrl: hostedVid };
+        }
+        const txt = (updated.promptText || '').trim();
         if (txt.length > 1500 && !txt.startsWith('mvztext:')) {
           const vaultedTxt = await offloadLongPromptText(txt);
-          return { ...pr, promptText: vaultedTxt };
+          updated = { ...updated, promptText: vaultedTxt };
         }
-        return pr;
+        return updated;
       })
     )
   ]);
@@ -716,6 +753,42 @@ export async function deleteGlobalPromptTopic(id: string): Promise<GlobalStoreSt
   return mutateGlobalState('delete-prompt-topic', { id: targetId }, (curr) => ({
     ...curr,
     customPromptTopics: (curr.customPromptTopics || []).filter((t) => String(t.id) !== targetId)
+  }));
+}
+
+export async function createGlobalProductFilter(label: string): Promise<{ state: GlobalStoreState; filter: CustomPromptTopic }> {
+  const cleanLabel = label.trim();
+  const slug = cleanLabel
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  const id = `prod-filtro-${slug || Date.now()}`;
+  const filter: CustomPromptTopic = {
+    id,
+    label: cleanLabel,
+    createdAt: new Date().toLocaleString('pt-BR')
+  };
+
+  const state = await mutateGlobalState('add-product-filter', { filter }, (curr) => ({
+    ...curr,
+    customProductFilters: [
+      filter,
+      ...(curr.customProductFilters || []).filter(
+        (f) => f.id !== filter.id && f.label.toLowerCase() !== filter.label.toLowerCase()
+      )
+    ]
+  }));
+
+  return { state, filter };
+}
+
+export async function deleteGlobalProductFilter(id: string): Promise<GlobalStoreState> {
+  const targetId = String(id);
+  return mutateGlobalState('delete-product-filter', { id: targetId }, (curr) => ({
+    ...curr,
+    customProductFilters: (curr.customProductFilters || []).filter((f) => String(f.id) !== targetId)
   }));
 }
 

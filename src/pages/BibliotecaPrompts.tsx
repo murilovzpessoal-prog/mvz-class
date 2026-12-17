@@ -75,16 +75,16 @@ export function getCategoryLabel(cat: string, customTopics: CustomPromptTopic[] 
   return map[cat] || cat;
 }
 
-// Detecta se o item possui um vídeo real (.mp4 / link de vídeo) ou se contém apenas uma imagem (.jpg/.png)
+// Detecta se o item possui um vídeo real (.mp4 / link de vídeo) ou se contém apenas uma imagem (.jpg/.png/data:image/mvzvault)
 export function isRealVideoPrompt(prompt: PromptItem): boolean {
   const rawUrl = (prompt.videoUrl || '').trim();
   if (!rawUrl) return false;
   if (rawUrl.includes('assets/')) return false;
+  if (rawUrl.startsWith('data:image/') || rawUrl.startsWith('mvzvault:')) return false;
   if (/\.(jpe?g|png|webp|avif|svg)(\?.*)?$/i.test(rawUrl)) return false;
   if (/\.mp4(\?.*)?$/i.test(rawUrl) || /\.webm(\?.*)?$/i.test(rawUrl) || /\.gifv(\?.*)?$/i.test(rawUrl)) {
     return true;
   }
-  if (prompt.isCustom || prompt.isNew) return true;
   return false;
 }
 
@@ -96,7 +96,12 @@ export function getPromptPosterUrl(prompt: PromptItem): string {
   }
 
   const vid = resolveLocalPromptAsset(prompt.videoUrl);
-  if (vid && /\.(jpe?g|png|webp|avif|svg)(\?.*)?$/i.test(vid)) {
+  if (
+    vid &&
+    (vid.startsWith('data:image/') ||
+      vid.startsWith('mvzvault:') ||
+      /\.(jpe?g|png|webp|avif|svg)(\?.*)?$/i.test(vid))
+  ) {
     return vid;
   }
 

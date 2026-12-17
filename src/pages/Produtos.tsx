@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Package, ExternalLink, Trash2, Sparkles, RotateCcw } from 'lucide-react';
+import { Package, ExternalLink, Trash2, Sparkles, RotateCcw, Tag } from 'lucide-react';
 import {
   getCachedGlobalState,
   syncGlobalStateFromCloud,
@@ -240,6 +240,7 @@ export const defaultProdutosData: GlobalProductItem[] = [
 export function Produtos() {
   const [globalState, setGlobalState] = useState(() => getCachedGlobalState());
   const [isAdmin, setIsAdmin] = useState(() => isCurrentUserAdmin());
+  const [selectedFilter, setSelectedFilter] = useState('all');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
 
@@ -276,7 +277,7 @@ export function Produtos() {
     };
   }, []);
 
-  const produtos = useMemo(() => {
+  const allProdutos = useMemo(() => {
     const hiddenSet = new Set((globalState.hiddenProductIds || []).map(String));
     const admList = (globalState.admProducts || [])
       .filter((p) => !hiddenSet.has(String(p.id)))
@@ -289,6 +290,44 @@ export function Produtos() {
 
     return [...admList, ...baseList];
   }, [globalState]);
+
+  const productFilters = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { id: string; label: string }[] = [
+      { id: 'all', label: 'Todos' },
+      { id: '__plus_size__', label: 'Plus Size' }
+    ];
+    seen.add('all');
+    seen.add('plus size');
+
+    for (const f of globalState.customProductFilters || []) {
+      const key = f.label.trim().toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        list.push({ id: f.label.trim(), label: f.label.trim() });
+      }
+    }
+
+    for (const p of allProdutos) {
+      const cat = (p.category || '').trim();
+      const key = cat.toLowerCase();
+      if (cat && !seen.has(key)) {
+        seen.add(key);
+        list.push({ id: cat, label: cat });
+      }
+    }
+
+    return list;
+  }, [allProdutos, globalState.customProductFilters]);
+
+  const produtos = useMemo(() => {
+    if (selectedFilter === 'all') return allProdutos;
+    if (selectedFilter === '__plus_size__') {
+      return allProdutos.filter((p) => p.isPlusSize || (p.category || '').toLowerCase().includes('plus'));
+    }
+    const target = selectedFilter.trim().toLowerCase();
+    return allProdutos.filter((p) => (p.category || '').trim().toLowerCase() === target);
+  }, [allProdutos, selectedFilter]);
 
   const handleDeleteProduct = async (id: string | number) => {
     if (!isAdmin) return;
@@ -320,7 +359,7 @@ export function Produtos() {
     <div className="w-full max-w-7xl mx-auto pb-12">
       
       {/* Header */}
-      <div className="mb-12 relative">
+      <div className="mb-8 relative">
         <div className="absolute -top-10 -left-10 w-48 h-48 bg-[#00e5ff]/20 rounded-full blur-[80px] pointer-events-none" />
         <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div>
@@ -349,6 +388,28 @@ export function Produtos() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Filtros de Produtos (Incluindo Filtros Criados pelo ADM) */}
+      <div className="mb-8 flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
+        {productFilters.map((f) => {
+          const active = selectedFilter === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setSelectedFilter(f.id)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer border ${
+                active
+                  ? 'bg-[#00e5ff] text-black border-[#00e5ff]'
+                  : 'bg-white/5 text-white/70 border-white/10 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {f.id !== 'all' && <Tag className="w-3 h-3 opacity-70" />}
+              {f.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Grid de Produtos - Layout Exclusivo de Imagem + Botão Inferior */}
