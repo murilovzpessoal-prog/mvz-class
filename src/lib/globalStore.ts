@@ -80,6 +80,11 @@ export interface GlobalStoreState {
 
 let mutationSequence = 0;
 let pendingMutations = 0;
+let mutationQueue: Promise<any> = Promise.resolve();
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function safeParseArray<T>(raw: string | null): T[] {
   if (!raw) return [];
@@ -109,71 +114,104 @@ async function authorizeEmailForVault(email: string): Promise<void> {
   await Promise.allSettled([
     fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
       method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      headers: { 'Content-Type': 'application/json' },
       body: webhookPayload
-    }),
+    }).catch(() =>
+      fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: webhookPayload
+      })
+    ),
     fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
       method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      headers: { 'Content-Type': 'application/json' },
       body: webhookPayload
-    })
+    }).catch(() =>
+      fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: webhookPayload
+      })
+    )
   ]);
 }
 
-// Helper REST puro para autenticar no Supabase Auth sem criar GoTrueClient nem mexer na sessão do aluno
+// Helper REST puro com retry automático para autenticar no Supabase Auth sem interferir na sessão do aluno
 async function restSignIn(email: string, password: string): Promise<{ access_token: string; user: any } | null> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ email, password })
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (!data?.access_token || !data?.user) return null;
-    return data;
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (attempt > 0) await delay(400 * attempt);
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email, password })
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data?.access_token && data?.user) return data;
+    } catch {
+      // retry
+    }
   }
+  return null;
 }
 
 async function restSignUpWithData(email: string, password: string, metaData: Record<string, any>): Promise<boolean> {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-    method: 'POST',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      data: metaData
-    })
-  });
-  return res.ok;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      if (attempt > 0) {
+        await authorizeEmailForVault(email);
+        await delay(450 * attempt);
+      }
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email,
+          password,
+          data: metaData
+        })
+      });
+      if (res.ok) return true;
+    } catch {
+      // retry
+    }
+  }
+  return false;
 }
 
 async function restUpdateUserMetadata(accessToken: string, metaData: Record<string, any>): Promise<void> {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    method: 'PUT',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ data: metaData })
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Falha ao gravar no banco global da nuvem (${res.status}): ${text.slice(0, 120)}`);
+  let lastErr = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (attempt > 0) await delay(400 * attempt);
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        method: 'PUT',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ data: metaData })
+      });
+      if (res.ok) return;
+      lastErr = `(${res.status}) ${(await res.text().catch(() => '')).slice(0, 120)}`;
+    } catch (e: any) {
+      lastErr = e?.message || 'Erro de rede';
+    }
   }
+  throw new Error(`Falha ao gravar no banco global da nuvem ${lastErr}`);
 }
 
 // Faz upload de imagem base64 para Imgur; se indisponível, salva em um cofre isolado no Supabase Auth
@@ -451,11 +489,11 @@ async function fetchFromSupabaseCloudDirect(skipIfUnchanged = false): Promise<Gl
 
     if (storeVaultEmail) {
       const cachedPtr = localStorage.getItem(POINTER_CACHE_KEY);
-      if (skipIfUnchanged && cachedPtr === storeVaultEmail) {
-        const cached = getCachedGlobalState();
-        if (cached.admProducts.length > 0 || cached.admPrompts.length > 0 || cached.customPromptTopics.length > 0) {
-          return cached;
-        }
+      const hasLocalKeys =
+        localStorage.getItem(GLOBAL_CACHE_KEYS.PRODUCTS) !== null &&
+        localStorage.getItem(GLOBAL_CACHE_KEYS.PROMPTS) !== null;
+      if (skipIfUnchanged && cachedPtr === storeVaultEmail && hasLocalKeys) {
+        return getCachedGlobalState();
       }
 
       const snapSession = await restSignIn(storeVaultEmail, CLOUD_SYNC_PASS);
@@ -512,7 +550,7 @@ async function prepareCloudSafeState(state: GlobalStoreState): Promise<GlobalSto
           updated = { ...updated, videoUrl: hostedVid };
         }
         const txt = (updated.promptText || '').trim();
-        if (txt.length > 1500 && !txt.startsWith('mvztext:')) {
+        if (txt.length > 35000 && !txt.startsWith('mvztext:')) {
           const vaultedTxt = await offloadLongPromptText(txt);
           updated = { ...updated, promptText: vaultedTxt };
         }
@@ -603,41 +641,48 @@ async function mutateGlobalState(
     throw new Error('Acesso negado (403): Operação exclusiva do administrador (adm@gmail.com).');
   }
 
-  mutationSequence += 1;
-  pendingMutations += 1;
+  // Serializa todas as alterações do ADM numa fila única para que adições/exclusões rápidas nunca se sobrescrevam
+  const run = async (): Promise<GlobalStoreState> => {
+    mutationSequence += 1;
+    pendingMutations += 1;
 
-  try {
-    const optimisticState = saveCachedGlobalState(localUpdater(getCachedGlobalState()));
+    try {
+      const optimisticState = saveCachedGlobalState(localUpdater(getCachedGlobalState()));
 
-    const cloudBase = await fetchFromSupabaseCloudDirect(false);
-    const mergedState = cloudBase ? localUpdater(cloudBase) : optimisticState;
+      const cloudBase = await fetchFromSupabaseCloudDirect(false);
+      const mergedState = cloudBase ? localUpdater(cloudBase) : optimisticState;
 
-    await writeToSupabaseCloudDirect(mergedState);
-    const [resolvedProducts, resolvedPrompts] = await Promise.all([
-      resolveVaultImagesInProducts(mergedState.admProducts),
-      resolveVaultTextsInPrompts(mergedState.admPrompts)
-    ]);
-    const finalState = saveCachedGlobalState({
-      ...mergedState,
-      admProducts: resolvedProducts,
-      admPrompts: resolvedPrompts
-    });
+      await writeToSupabaseCloudDirect(mergedState);
+      const [resolvedProducts, resolvedPrompts] = await Promise.all([
+        resolveVaultImagesInProducts(mergedState.admProducts),
+        resolveVaultTextsInPrompts(mergedState.admPrompts)
+      ]);
+      const finalState = saveCachedGlobalState({
+        ...mergedState,
+        admProducts: resolvedProducts,
+        admPrompts: resolvedPrompts
+      });
 
-    fetch('/api/adm', {
-      method: 'POST',
-      headers: getAdminHeaders(),
-      body: JSON.stringify({
-        action,
-        adminEmail: localStorage.getItem('mvz_user_email') || ADMIN_EMAIL,
-        adminPassword: localStorage.getItem('mvz_adm_token') || ADMIN_PASSWORD_DEFAULT,
-        ...payload
-      })
-    }).catch(() => {});
+      fetch('/api/adm', {
+        method: 'POST',
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          action,
+          adminEmail: localStorage.getItem('mvz_user_email') || ADMIN_EMAIL,
+          adminPassword: localStorage.getItem('mvz_adm_token') || ADMIN_PASSWORD_DEFAULT,
+          ...payload
+        })
+      }).catch(() => {});
 
-    return finalState;
-  } finally {
-    pendingMutations = Math.max(0, pendingMutations - 1);
-  }
+      return finalState;
+    } finally {
+      pendingMutations = Math.max(0, pendingMutations - 1);
+    }
+  };
+
+  const nextTask = mutationQueue.then(run, run);
+  mutationQueue = nextTask.catch(() => {});
+  return nextTask;
 }
 
 export async function publishGlobalProduct(product: GlobalProductItem): Promise<GlobalStoreState> {

@@ -36,6 +36,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { SearchPalette } from '../SearchPalette';
 import { HelpRefundModal } from '../HelpRefundModal';
+import { syncGlobalStateFromCloud } from '../../lib/globalStore';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -115,6 +116,22 @@ export function AppLayout() {
 
     return () => subscription.unsubscribe();
   }, [navigate]);
+
+  // Mantém a nuvem global sempre sincronizada para qualquer usuário logado (Home, Produtos, Biblioteca de Prompts, etc.)
+  useEffect(() => {
+    syncGlobalStateFromCloud();
+    const onFocus = () => syncGlobalStateFromCloud();
+    window.addEventListener('focus', onFocus);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncGlobalStateFromCloud();
+      }
+    }, 15000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
