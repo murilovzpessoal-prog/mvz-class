@@ -11,9 +11,9 @@ const SUPABASE_ANON_KEY =
 
 // Conta ponteiro limpa: armazena APENAS { storeVaultEmail, updated_at } (~150 bytes),
 // garantindo que o JWT nunca passe de ~1KB e permitindo prompts/produtos ilimitados.
-const CLOUD_PTR_EMAIL = 'cloudptr@mvzclass.com.br';
+const CLOUD_PTR_EMAIL = 'cloudptr2@mvzclass.com.br';
 const CLOUD_SYNC_PASS = 'mvz2026k';
-const POINTER_CACHE_KEY = 'mvz_global_store_vault_ptr_v2';
+const POINTER_CACHE_KEY = 'mvz_global_store_vault_ptr_v3';
 
 const IMGUR_CLIENT_IDS = [
   '546c25a59c58ad7',
@@ -115,28 +115,16 @@ async function authorizeEmailForVault(email: string): Promise<void> {
   await Promise.allSettled([
     fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: webhookPayload
-    }).catch(() =>
-      fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: webhookPayload
-      })
-    ),
+    }),
     fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: webhookPayload
-    }).catch(() =>
-      fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: webhookPayload
-      })
-    )
+    })
   ]);
 }
 

@@ -8,9 +8,9 @@ const SUPABASE_ANON_KEY =
 
 const ALLOWED_ADMINS = ['adm@gmail.com'];
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'mvz2026k';
-const CLOUD_SYNC_EMAIL = 'cloudptr@mvzclass.com.br';
+const CLOUD_SYNC_EMAIL = 'cloudptr2@mvzclass.com.br';
 const CLOUD_SYNC_PASS = 'mvz2026k';
-const LOCAL_FALLBACK_FILE = '/tmp/mvz_global_store_cache_v3.json';
+const LOCAL_FALLBACK_FILE = '/tmp/mvz_global_store_cache_v4.json';
 
 const IMGUR_CLIENT_IDS = [
   '546c25a59c58ad7',
