@@ -31,7 +31,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { defaultRegisteredEmails } from '../data/defaultUsers';
 import { LoopVideo } from '../components/LoopVideo';
-import { getCategoryLabel, isRealVideoPrompt, getPromptPosterUrl } from './BibliotecaPrompts';
+import { getCategoryLabel, getPromptPosterUrl } from './BibliotecaPrompts';
 import { normalizeExternalLink, resolveVideoUrl } from '../lib/videoResolver';
 import {
   ADMIN_EMAIL,
@@ -1817,17 +1817,19 @@ export function AdminUsuarios() {
                     className="flex items-center justify-between gap-3 bg-[#030306] border border-white/10 rounded-xl p-2.5"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-14 rounded-lg overflow-hidden bg-black border border-white/10 shrink-0">
-                        {isRealVideoPrompt(pr) && pr.videoUrl ? (
-                          <LoopVideo src={pr.videoUrl} className="w-full h-full" />
-                        ) : getPromptPosterUrl(pr) ? (
+                      <div className="w-11 h-14 rounded-lg overflow-hidden bg-black border border-white/10 shrink-0 relative flex items-center justify-center">
+                        {getPromptPosterUrl(pr) ? (
                           <img
                             src={getPromptPosterUrl(pr)}
                             alt={pr.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
-                        ) : null}
+                        ) : (
+                          <Film className="w-4 h-4 text-white/30" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">{pr.title}</p>

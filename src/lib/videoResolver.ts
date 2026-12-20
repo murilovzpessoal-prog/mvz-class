@@ -93,7 +93,9 @@ export async function resolveVideoUrl(rawUrl: string): Promise<{ url: string; er
 
   // Se for álbum/galeria do Imgur (imgur.com/a/ID ou imgur.com/gallery/ID)
   if (/imgur\.com/i.test(url)) {
-    const albumMatch = url.match(/imgur\.com\/(?:a|gallery|t\/[^/]+)\/([a-zA-Z0-9]+)/i);
+    const albumMatch =
+      url.match(/imgur\.com\/(?:a|gallery|t\/[^/]+)\/(?:[^/?#]*-)?([a-zA-Z0-9]{5,12})(?:[/?#]|$)/i) ||
+      url.match(/imgur\.com\/(?:a|gallery|t\/[^/]+)\/([a-zA-Z0-9]+)/i);
     const singleMatch = !albumMatch ? url.match(/imgur\.com\/([a-zA-Z0-9]{5,12})(?:[/?#]|$)/i) : null;
     const targetId = albumMatch ? albumMatch[1] : singleMatch ? singleMatch[1] : null;
     const isAlbum = Boolean(albumMatch);
