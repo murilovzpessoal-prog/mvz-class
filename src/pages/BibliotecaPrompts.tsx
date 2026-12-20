@@ -446,7 +446,7 @@ export function BibliotecaPrompts() {
       if (document.visibilityState === 'visible') {
         refreshFromCloud();
       }
-    }, 8000);
+    }, 15000);
     return () => {
       window.removeEventListener('mvz-global-store-updated', handleUpdate);
       window.removeEventListener('focus', refreshFromCloud);

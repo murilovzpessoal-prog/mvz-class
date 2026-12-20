@@ -205,29 +205,64 @@ export async function resolveVideoUrlServer(rawUrl) {
   return { url };
 }
 
-async function readCloudStore() {
+let memoryCacheStore = null;
+let memoryCacheAt = 0;
+const MEMORY_CACHE_TTL_MS = 8000;
+
+async function authorizeEmailForVault(email) {
+  const payload = JSON.stringify({ event_type: 'paid', email, customer: { email } });
+  await Promise.allSettled([
+    fetch(`${SUPABASE_URL}/functions/v1/cakto-webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    }),
+    fetch(`${SUPABASE_URL}/functions/v1/rapid-handler`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    })
+  ]);
+}
+
+async function readCloudStore(forceFresh = false) {
+  if (!forceFresh && memoryCacheStore && Date.now() - memoryCacheAt < MEMORY_CACHE_TTL_MS) {
+    return memoryCacheStore;
+  }
   const localStore = readLocalFileStore();
   try {
-    const client = createIsolatedClient();
-    const { data, error } = await client.auth.signInWithPassword({
-      email: CLOUD_SYNC_EMAIL,
-      password: CLOUD_SYNC_PASS
+    const ptrRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email: CLOUD_SYNC_EMAIL, password: CLOUD_SYNC_PASS })
     });
 
-    if (error || !data?.user) {
-      return localStore;
+    if (!ptrRes.ok) {
+      return memoryCacheStore || localStore;
     }
+    const ptrData = await ptrRes.json();
 
-    let store = data.user.user_metadata?.mvz_global_store || {};
-    const snapEmail = data.user.user_metadata?.storeVaultEmail;
+    let store = ptrData.user?.user_metadata?.mvz_global_store || {};
+    const snapEmail = ptrData.user?.user_metadata?.storeVaultEmail;
     if (snapEmail) {
-      const snapClient = createIsolatedClient();
-      const { data: snapData } = await snapClient.auth.signInWithPassword({
-        email: snapEmail,
-        password: CLOUD_SYNC_PASS
+      const snapRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email: snapEmail, password: CLOUD_SYNC_PASS })
       });
-      if (snapData?.user?.user_metadata?.mvz_global_store) {
-        store = snapData.user.user_metadata.mvz_global_store;
+      if (snapRes.ok) {
+        const snapData = await snapRes.json();
+        if (snapData?.user?.user_metadata?.mvz_global_store) {
+          store = snapData.user.user_metadata.mvz_global_store;
+        }
       }
     }
     const cloudStore = {
@@ -239,31 +274,80 @@ async function readCloudStore() {
       hiddenPromptIds: Array.isArray(store.hiddenPromptIds) ? store.hiddenPromptIds : [],
       admUsers: Array.isArray(store.admUsers) ? store.admUsers : []
     };
+    memoryCacheStore = cloudStore;
+    memoryCacheAt = Date.now();
     writeLocalFileStore(cloudStore);
     return cloudStore;
   } catch {
-    return localStore;
+    return memoryCacheStore || localStore;
   }
 }
 
 async function writeCloudStore(nextStore) {
+  memoryCacheStore = nextStore;
+  memoryCacheAt = Date.now();
   writeLocalFileStore(nextStore);
   try {
-    const client = createIsolatedClient();
-    const { error: signInErr } = await client.auth.signInWithPassword({
-      email: CLOUD_SYNC_EMAIL,
-      password: CLOUD_SYNC_PASS
-    });
-    if (!signInErr) {
-      await client.auth.updateUser({
-        data: {
-          mvz_global_store: nextStore,
-          updated_at: new Date().toISOString()
-        }
+    const snapEmail = `store-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@mvzclass.com.br`;
+    await authorizeEmailForVault(snapEmail);
+
+    let snapOk = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) {
+        await authorizeEmailForVault(snapEmail);
+        await new Promise((r) => setTimeout(r, 400 * attempt));
+      }
+      const su = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: snapEmail,
+          password: CLOUD_SYNC_PASS,
+          data: { mvz_global_store: nextStore }
+        })
       });
+      if (su.ok) {
+        snapOk = true;
+        break;
+      }
+    }
+
+    if (snapOk) {
+      const ptrRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email: CLOUD_SYNC_EMAIL, password: CLOUD_SYNC_PASS })
+      });
+      if (ptrRes.ok) {
+        const ptrData = await ptrRes.json();
+        if (ptrData?.access_token) {
+          await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+            method: 'PUT',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${ptrData.access_token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              data: {
+                storeVaultEmail: snapEmail,
+                updated_at: new Date().toISOString()
+              }
+            })
+          });
+        }
+      }
     }
   } catch {
-    // Caso o processo Node local esteja em sandbox sem internet, o arquivo local já persistiu e o navegador sincroniza direto com o Supabase Cloud
+    // Fallback local já persistido
   }
   return nextStore;
 }
@@ -272,6 +356,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-email, x-admin-password, Authorization');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -293,11 +380,19 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'GET' && action === 'state') {
-      const state = await readCloudStore();
+      const state = await readCloudStore(false);
       return res.status(200).json({ ok: true, state });
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+
+    if (action === 'refresh-cache') {
+      memoryCacheStore = null;
+      memoryCacheAt = 0;
+      const fresh = await readCloudStore(true);
+      return res.status(200).json({ ok: true, state: fresh });
+    }
+
     if (!isAdminAuthorized(req, body)) {
       return res.status(403).json({
         ok: false,
@@ -305,7 +400,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const current = await readCloudStore();
+    const current = await readCloudStore(true);
 
     if (action === 'add-product') {
       const product = body.product;

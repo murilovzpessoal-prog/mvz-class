@@ -81,6 +81,7 @@ export interface GlobalStoreState {
 let mutationSequence = 0;
 let pendingMutations = 0;
 let mutationQueue: Promise<any> = Promise.resolve();
+let activeSyncPromise: Promise<GlobalStoreState> | null = null;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -603,33 +604,55 @@ export async function syncGlobalStateFromCloud(): Promise<GlobalStoreState> {
     return getCachedGlobalState();
   }
 
+  if (activeSyncPromise) {
+    return activeSyncPromise;
+  }
+
   const seqAtStart = mutationSequence;
 
-  const directCloud = await fetchFromSupabaseCloudDirect(true);
-  if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
-    return getCachedGlobalState();
-  }
-  if (directCloud) {
-    return saveCachedGlobalState(directCloud);
-  }
-
-  try {
-    const res = await fetch('/api/adm?action=state');
-    const contentType = res.headers.get('content-type') || '';
-    if (res.ok && contentType.includes('application/json')) {
-      const json = await res.json();
-      if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
-        return getCachedGlobalState();
+  const runSync = async (): Promise<GlobalStoreState> => {
+    // 1. Em produção (mvzclass.com.br), /api/adm?action=state usa cache em memória no servidor (zero rate-limit para alunos!)
+    try {
+      const res = await fetch(`/api/adm?action=state&_t=${Date.now()}`, { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const json = await res.json();
+        if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
+          return getCachedGlobalState();
+        }
+        if (json?.ok && json?.state) {
+          const normalized = normalizeStoreObject(json.state);
+          const [resolvedProducts, resolvedPrompts] = await Promise.all([
+            resolveVaultImagesInProducts(normalized.admProducts),
+            resolveVaultTextsInPrompts(normalized.admPrompts)
+          ]);
+          return saveCachedGlobalState({
+            ...normalized,
+            admProducts: resolvedProducts,
+            admPrompts: resolvedPrompts
+          });
+        }
       }
-      if (json?.ok && json?.state) {
-        return saveCachedGlobalState(json.state);
-      }
+    } catch {
+      // Fallback para Supabase direto (ex.: ambiente local sem /api)
     }
-  } catch {
-    // ignore
-  }
 
-  return getCachedGlobalState();
+    // 2. Fallback direto no Supabase Cloud
+    const directCloud = await fetchFromSupabaseCloudDirect(true);
+    if (pendingMutations > 0 || mutationSequence !== seqAtStart) {
+      return getCachedGlobalState();
+    }
+    if (directCloud) {
+      return saveCachedGlobalState(directCloud);
+    }
+
+    return getCachedGlobalState();
+  };
+
+  activeSyncPromise = runSync().finally(() => {
+    activeSyncPromise = null;
+  });
+  return activeSyncPromise;
 }
 
 async function mutateGlobalState(
@@ -647,12 +670,14 @@ async function mutateGlobalState(
     pendingMutations += 1;
 
     try {
-      const optimisticState = saveCachedGlobalState(localUpdater(getCachedGlobalState()));
-
+      // 1. Lê sempre o estado mais recente direto da nuvem (nunca confia apenas em cache local)
       const cloudBase = await fetchFromSupabaseCloudDirect(false);
-      const mergedState = cloudBase ? localUpdater(cloudBase) : optimisticState;
+      const baseState = cloudBase || getCachedGlobalState();
+      const mergedState = localUpdater(baseState);
 
+      // 2. Grava na nuvem PRIMEIRO; se falhar, lança erro real para o ADM em vez de enganar com cache local
       await writeToSupabaseCloudDirect(mergedState);
+
       const [resolvedProducts, resolvedPrompts] = await Promise.all([
         resolveVaultImagesInProducts(mergedState.admProducts),
         resolveVaultTextsInPrompts(mergedState.admPrompts)
@@ -663,11 +688,13 @@ async function mutateGlobalState(
         admPrompts: resolvedPrompts
       });
 
+      // 3. Apenas atualiza o cache do servidor /api/adm sem fazer uma segunda gravação redundante
       fetch('/api/adm', {
         method: 'POST',
         headers: getAdminHeaders(),
         body: JSON.stringify({
-          action,
+          action: 'refresh-cache',
+          originalAction: action,
           adminEmail: localStorage.getItem('mvz_user_email') || ADMIN_EMAIL,
           adminPassword: localStorage.getItem('mvz_adm_token') || ADMIN_PASSWORD_DEFAULT,
           ...payload

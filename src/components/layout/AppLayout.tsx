@@ -126,7 +126,7 @@ export function AppLayout() {
       if (document.visibilityState === 'visible') {
         syncGlobalStateFromCloud();
       }
-    }, 15000);
+    }, 20000);
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(interval);
